@@ -1,4 +1,4 @@
-# SplitWise---Shared-Expense-Tracker
+# SplitWise-SharedExpenseTracker
 
 SplitWise – Shared Expense Tracker
 
