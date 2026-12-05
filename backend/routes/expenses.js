@@ -1,317 +1,80 @@
 const express = require('express');
-const router = express.Router();
+const mongoose = require('mongoose');
 const { Expense, Group } = require('../models/schemas');
 const authMiddleware = require('../middleware/auth');
+const { HttpError } = require('../middleware/errors');
+const { serializeExpense } = require('../lib/serialize');
+const { parseExpense } = require('../lib/validate');
+const { accessFilter, accessibleGroupIds, findAccessibleGroup } = require('../lib/access');
 
-// Apply authentication to all routes
+const router = express.Router();
 router.use(authMiddleware);
 
-// Helper function to categorize expenses
-function categorizeExpense(title) {
-  const lower = title.toLowerCase();
-  if (lower.includes('food') || lower.includes('dinner') || 
-      lower.includes('lunch') || lower.includes('breakfast')) {
-    return 'Food';
-  }
-  if (lower.includes('rent') || lower.includes('hotel')) {
-    return 'Housing';
-  }
-  if (lower.includes('grocery') || lower.includes('groceries') || 
-      lower.includes('vegetable')) {
-    return 'Groceries';
-  }
-  if (lower.includes('transport') || lower.includes('uber') || 
-      lower.includes('taxi')) {
-    return 'Transport';
-  }
-  if (lower.includes('movie') || lower.includes('entertainment')) {
-    return 'Entertainment';
-  }
-  return 'Other';
+const newestFirst = { date: -1, createdAt: -1 };
+
+const touchGroup = (groupId) =>
+  Group.updateOne({ _id: groupId }, { $set: { updatedAt: new Date() } }, { timestamps: false });
+
+async function findOwnedExpense(expenseId, userId) {
+  if (!mongoose.isValidObjectId(expenseId)) throw new HttpError(404, 'Expense not found');
+  const expense = await Expense.findById(expenseId);
+  if (!expense) throw new HttpError(404, 'Expense not found');
+  const group = await Group.findOne({ _id: expense.groupId, ...accessFilter(userId) });
+  if (!group) throw new HttpError(404, 'Expense not found');
+  return { expense, group };
 }
 
-// @route   POST /api/expenses
-// @desc    Create a new expense
-// @access  Private
-router.post('/', async (req, res) => {
-  try {
-    const { 
-      groupId, 
-      title, 
-      amount, 
-      paidBy, 
-      date, 
-      splitAmong, 
-      splitMethod, 
-      customAmounts 
-    } = req.body;
+function applyExpense(expense, fields) {
+  Object.assign(expense, fields);
+  if (fields.splitMethod !== 'custom') expense.customShares = undefined;
+  expense.customAmounts = undefined;
+}
 
-    // Validation
-    if (!groupId || !title || !amount || !paidBy || !date || !splitAmong) {
-      return res.status(400).json({ 
-        success: false, 
-        error: 'Please provide all required fields' 
-      });
-    }
-
-    // Verify group exists and user has access
-    const group = await Group.findOne({
-      _id: groupId,
-      createdBy: req.userId
-    });
-
-    if (!group) {
-      return res.status(404).json({ 
-        success: false, 
-        error: 'Group not found' 
-      });
-    }
-
-    // Validate custom amounts if splitMethod is custom
-    if (splitMethod === 'custom') {
-      if (!customAmounts) {
-        return res.status(400).json({ 
-          success: false, 
-          error: 'Custom amounts required for custom split method' 
-        });
-      }
-
-      const totalCustom = Object.values(customAmounts).reduce((sum, amt) => sum + amt, 0);
-      if (Math.abs(totalCustom - amount) >= 0.01) {
-        return res.status(400).json({ 
-          success: false, 
-          error: 'Custom amounts must sum to total amount' 
-        });
-      }
-    }
-
-    // Auto-categorize expense
-    const category = categorizeExpense(title);
-
-    // Create expense
-    const expense = await Expense.create({
-      groupId,
-      title,
-      amount,
-      paidBy,
-      date,
-      splitAmong,
-      splitMethod: splitMethod || 'equal',
-      customAmounts: splitMethod === 'custom' ? customAmounts : null,
-      category,
-      createdBy: req.userId
-    });
-
-    // Update group's updatedAt
-    await Group.findByIdAndUpdate(groupId, { updatedAt: Date.now() });
-
-    res.status(201).json({
-      success: true,
-      message: 'Expense created successfully',
-      expense: {
-        id: expense._id,
-        groupId: expense.groupId,
-        title: expense.title,
-        amount: expense.amount,
-        paidBy: expense.paidBy,
-        date: expense.date,
-        splitAmong: expense.splitAmong,
-        splitMethod: expense.splitMethod,
-        customAmounts: expense.customAmounts,
-        category: expense.category,
-        createdAt: expense.createdAt
-      }
-    });
-  } catch (error) {
-    console.error('Create expense error:', error);
-    res.status(500).json({ 
-      success: false, 
-      error: 'Server error creating expense' 
-    });
-  }
-});
-
-// @route   GET /api/expenses/group/:groupId
-// @desc    Get all expenses for a specific group
-// @access  Private
-router.get('/group/:groupId', async (req, res) => {
-  try {
-    // Verify group exists and user has access
-    const group = await Group.findOne({
-      _id: req.params.groupId,
-      createdBy: req.userId
-    });
-
-    if (!group) {
-      return res.status(404).json({ 
-        success: false, 
-        error: 'Group not found' 
-      });
-    }
-
-    const expenses = await Expense.find({ groupId: req.params.groupId })
-      .sort({ date: -1, createdAt: -1 });
-
-    res.json({
-      success: true,
-      count: expenses.length,
-      expenses: expenses.map(expense => ({
-        id: expense._id,
-        groupId: expense.groupId,
-        title: expense.title,
-        amount: expense.amount,
-        paidBy: expense.paidBy,
-        date: expense.date,
-        splitAmong: expense.splitAmong,
-        splitMethod: expense.splitMethod,
-        customAmounts: expense.customAmounts,
-        category: expense.category,
-        createdAt: expense.createdAt
-      }))
-    });
-  } catch (error) {
-    console.error('Get expenses error:', error);
-    res.status(500).json({ 
-      success: false, 
-      error: 'Server error fetching expenses' 
-    });
-  }
-});
-
-// @route   GET /api/expenses
-// @desc    Get all expenses for current user (across all groups)
-// @access  Private
+// GET /api/expenses — every expense across the user's groups.
 router.get('/', async (req, res) => {
-  try {
-    // Get all user's groups
-    const groups = await Group.find({ createdBy: req.userId });
-    const groupIds = groups.map(g => g._id);
-
-    // Get all expenses in those groups
-    const expenses = await Expense.find({ groupId: { $in: groupIds } })
-      .sort({ date: -1, createdAt: -1 });
-
-    res.json({
-      success: true,
-      count: expenses.length,
-      expenses: expenses.map(expense => ({
-        id: expense._id,
-        groupId: expense.groupId,
-        title: expense.title,
-        amount: expense.amount,
-        paidBy: expense.paidBy,
-        date: expense.date,
-        splitAmong: expense.splitAmong,
-        splitMethod: expense.splitMethod,
-        customAmounts: expense.customAmounts,
-        category: expense.category,
-        createdAt: expense.createdAt
-      }))
-    });
-  } catch (error) {
-    console.error('Get all expenses error:', error);
-    res.status(500).json({ 
-      success: false, 
-      error: 'Server error fetching expenses' 
-    });
-  }
+  const groupIds = await accessibleGroupIds(req.userId);
+  const expenses = await Expense.find({ groupId: { $in: groupIds } }).sort(newestFirst);
+  res.json({ success: true, expenses: expenses.map(serializeExpense) });
 });
 
-// @route   GET /api/expenses/:id
-// @desc    Get single expense by ID
-// @access  Private
+// GET /api/expenses/group/:groupId
+router.get('/group/:groupId', async (req, res) => {
+  const group = await findAccessibleGroup(req.params.groupId, req.userId);
+  const expenses = await Expense.find({ groupId: group._id }).sort(newestFirst);
+  res.json({ success: true, expenses: expenses.map(serializeExpense) });
+});
+
+// GET /api/expenses/:id
 router.get('/:id', async (req, res) => {
-  try {
-    const expense = await Expense.findById(req.params.id);
-
-    if (!expense) {
-      return res.status(404).json({ 
-        success: false, 
-        error: 'Expense not found' 
-      });
-    }
-
-    // Verify user has access to this expense's group
-    const group = await Group.findOne({
-      _id: expense.groupId,
-      createdBy: req.userId
-    });
-
-    if (!group) {
-      return res.status(403).json({ 
-        success: false, 
-        error: 'Access denied' 
-      });
-    }
-
-    res.json({
-      success: true,
-      expense: {
-        id: expense._id,
-        groupId: expense.groupId,
-        title: expense.title,
-        amount: expense.amount,
-        paidBy: expense.paidBy,
-        date: expense.date,
-        splitAmong: expense.splitAmong,
-        splitMethod: expense.splitMethod,
-        customAmounts: expense.customAmounts,
-        category: expense.category,
-        createdAt: expense.createdAt
-      }
-    });
-  } catch (error) {
-    console.error('Get expense error:', error);
-    res.status(500).json({ 
-      success: false, 
-      error: 'Server error fetching expense' 
-    });
-  }
+  const { expense } = await findOwnedExpense(req.params.id, req.userId);
+  res.json({ success: true, expense: serializeExpense(expense) });
 });
 
-// @route   DELETE /api/expenses/:id
-// @desc    Delete expense
-// @access  Private
+// POST /api/expenses
+router.post('/', async (req, res) => {
+  const group = await findAccessibleGroup(req.body.groupId, req.userId);
+  const expense = new Expense({ groupId: group._id, createdBy: req.userId });
+  applyExpense(expense, parseExpense(req.body, group));
+  await expense.save();
+  await touchGroup(group._id);
+  res.status(201).json({ success: true, expense: serializeExpense(expense) });
+});
+
+// PUT /api/expenses/:id
+router.put('/:id', async (req, res) => {
+  const { expense, group } = await findOwnedExpense(req.params.id, req.userId);
+  applyExpense(expense, parseExpense(req.body, group));
+  await expense.save();
+  await touchGroup(group._id);
+  res.json({ success: true, expense: serializeExpense(expense) });
+});
+
+// DELETE /api/expenses/:id
 router.delete('/:id', async (req, res) => {
-  try {
-    const expense = await Expense.findById(req.params.id);
-
-    if (!expense) {
-      return res.status(404).json({ 
-        success: false, 
-        error: 'Expense not found' 
-      });
-    }
-
-    // Verify user has access to this expense's group
-    const group = await Group.findOne({
-      _id: expense.groupId,
-      createdBy: req.userId
-    });
-
-    if (!group) {
-      return res.status(403).json({ 
-        success: false, 
-        error: 'Access denied' 
-      });
-    }
-
-    await Expense.findByIdAndDelete(req.params.id);
-
-    // Update group's updatedAt
-    await Group.findByIdAndUpdate(expense.groupId, { updatedAt: Date.now() });
-
-    res.json({
-      success: true,
-      message: 'Expense deleted successfully'
-    });
-  } catch (error) {
-    console.error('Delete expense error:', error);
-    res.status(500).json({ 
-      success: false, 
-      error: 'Server error deleting expense' 
-    });
-  }
+  const { expense, group } = await findOwnedExpense(req.params.id, req.userId);
+  await expense.deleteOne();
+  await touchGroup(group._id);
+  res.json({ success: true });
 });
 
 module.exports = router;

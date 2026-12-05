@@ -1,190 +1,128 @@
 const express = require('express');
-const router = express.Router();
-const { Group, Expense } = require('../models/schemas');
+const mongoose = require('mongoose');
+const { Group, Expense, Settlement } = require('../models/schemas');
 const authMiddleware = require('../middleware/auth');
+const { HttpError } = require('../middleware/errors');
+const { serializeGroup } = require('../lib/serialize');
+const { LIMITS, requireString, parseMembers } = require('../lib/validate');
+const {
+  accessFilter,
+  findAccessibleGroup,
+  findOwnedGroup,
+  isOwner,
+  withPeople,
+  newInviteCode,
+  assignInviteCode,
+} = require('../lib/access');
 
-// Apply authentication to all routes
+const router = express.Router();
 router.use(authMiddleware);
 
-// @route   POST /api/groups
-// @desc    Create a new group
-// @access  Private
-router.post('/', async (req, res) => {
-  try {
-    const { name, members } = req.body;
+const send = async (res, group, userId, status = 200) => {
+  await withPeople(group);
+  res.status(status).json({ success: true, group: serializeGroup(group, userId) });
+};
 
-    // Validation
-    if (!name || !members || members.length === 0) {
-      return res.status(400).json({ 
-        success: false, 
-        error: 'Please provide group name and at least one member' 
-      });
-    }
-
-    // Create group
-    const group = await Group.create({
-      name,
-      members,
-      createdBy: req.userId
-    });
-
-    res.status(201).json({
-      success: true,
-      message: 'Group created successfully',
-      group: {
-        id: group._id,
-        name: group.name,
-        members: group.members,
-        createdAt: group.createdAt
-      }
-    });
-  } catch (error) {
-    console.error('Create group error:', error);
-    res.status(500).json({ 
-      success: false, 
-      error: 'Server error creating group' 
-    });
+// Members who appear on an expense or settlement, or who a person has joined as,
+// cannot be removed: otherwise balances would silently stop adding up.
+async function membersInUse(group) {
+  const [expenses, settlements] = await Promise.all([
+    Expense.find({ groupId: group._id }, { paidBy: 1, splitAmong: 1 }).lean(),
+    Settlement.find({ groupId: group._id }, { from: 1, to: 1 }).lean(),
+  ]);
+  const used = new Set(group.participants.map((p) => p.member));
+  for (const expense of expenses) {
+    used.add(expense.paidBy);
+    expense.splitAmong.forEach((member) => used.add(member));
   }
-});
+  for (const settlement of settlements) {
+    used.add(settlement.from);
+    used.add(settlement.to);
+  }
+  return used;
+}
 
-// @route   GET /api/groups
-// @desc    Get all groups for current user
-// @access  Private
+// GET /api/groups: groups you own and groups you've joined.
 router.get('/', async (req, res) => {
-  try {
-    const groups = await Group.find({ createdBy: req.userId })
-      .sort({ updatedAt: -1 });
+  const groups = await withPeople(Group.find(accessFilter(req.userId)).sort({ updatedAt: -1 }));
+  res.json({ success: true, groups: groups.map((g) => serializeGroup(g, req.userId)) });
+});
 
-    res.json({
-      success: true,
-      count: groups.length,
-      groups: groups.map(group => ({
-        id: group._id,
-        name: group.name,
-        members: group.members,
-        createdAt: group.createdAt,
-        updatedAt: group.updatedAt
-      }))
-    });
-  } catch (error) {
-    console.error('Get groups error:', error);
-    res.status(500).json({ 
-      success: false, 
-      error: 'Server error fetching groups' 
-    });
+// POST /api/groups
+router.post('/', async (req, res) => {
+  const name = requireString(req.body.name, 'Group name', LIMITS.groupName);
+  const members = parseMembers(req.body.members);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const group = await Group.create({ name, members, createdBy: req.userId, inviteCode: newInviteCode() });
+      return send(res, group, req.userId, 201);
+    } catch (error) {
+      if (error.code !== 11000 || attempt >= 4) throw error; // retry on a duplicate code only
+    }
   }
 });
 
-// @route   GET /api/groups/:id
-// @desc    Get single group by ID
-// @access  Private
+// GET /api/groups/:id
 router.get('/:id', async (req, res) => {
-  try {
-    const group = await Group.findOne({
-      _id: req.params.id,
-      createdBy: req.userId
-    });
-
-    if (!group) {
-      return res.status(404).json({ 
-        success: false, 
-        error: 'Group not found' 
-      });
-    }
-
-    res.json({
-      success: true,
-      group: {
-        id: group._id,
-        name: group.name,
-        members: group.members,
-        createdAt: group.createdAt,
-        updatedAt: group.updatedAt
-      }
-    });
-  } catch (error) {
-    console.error('Get group error:', error);
-    res.status(500).json({ 
-      success: false, 
-      error: 'Server error fetching group' 
-    });
-  }
+  await send(res, await findAccessibleGroup(req.params.id, req.userId), req.userId);
 });
 
-// @route   PUT /api/groups/:id
-// @desc    Update group
-// @access  Private
+// PUT /api/groups/:id (owner only)
 router.put('/:id', async (req, res) => {
-  try {
-    const { name, members } = req.body;
+  const group = await findOwnedGroup(req.params.id, req.userId);
+  const name = requireString(req.body.name, 'Group name', LIMITS.groupName);
+  const members = parseMembers(req.body.members);
 
-    const group = await Group.findOneAndUpdate(
-      { _id: req.params.id, createdBy: req.userId },
-      { 
-        name, 
-        members, 
-        updatedAt: Date.now() 
-      },
-      { new: true, runValidators: true }
+  const used = await membersInUse(group);
+  const removed = [...used].filter((member) => !members.includes(member));
+  if (removed.length > 0) {
+    throw new HttpError(
+      409,
+      `${removed.join(', ')} still ${removed.length === 1 ? 'appears' : 'appear'} on expenses or settlements, or joined as that member, and can't be removed`
     );
-
-    if (!group) {
-      return res.status(404).json({ 
-        success: false, 
-        error: 'Group not found' 
-      });
-    }
-
-    res.json({
-      success: true,
-      message: 'Group updated successfully',
-      group: {
-        id: group._id,
-        name: group.name,
-        members: group.members,
-        updatedAt: group.updatedAt
-      }
-    });
-  } catch (error) {
-    console.error('Update group error:', error);
-    res.status(500).json({ 
-      success: false, 
-      error: 'Server error updating group' 
-    });
   }
+
+  group.name = name;
+  group.members = members;
+  await group.save();
+  await send(res, group, req.userId);
 });
 
-// @route   DELETE /api/groups/:id
-// @desc    Delete group and all its expenses
-// @access  Private
+// DELETE /api/groups/:id (owner only): removes the group, its expenses and settlements for everyone.
 router.delete('/:id', async (req, res) => {
-  try {
-    const group = await Group.findOneAndDelete({
-      _id: req.params.id,
-      createdBy: req.userId
-    });
+  const group = await findOwnedGroup(req.params.id, req.userId);
+  await Promise.all([Expense.deleteMany({ groupId: group._id }), Settlement.deleteMany({ groupId: group._id })]);
+  await group.deleteOne();
+  res.json({ success: true });
+});
 
-    if (!group) {
-      return res.status(404).json({ 
-        success: false, 
-        error: 'Group not found' 
-      });
-    }
+// POST /api/groups/:id/invite (owner only): new code; the old link stops working.
+router.post('/:id/invite', async (req, res) => {
+  const group = await findOwnedGroup(req.params.id, req.userId);
+  await assignInviteCode(group);
+  await send(res, group, req.userId);
+});
 
-    // Delete all expenses in this group
-    await Expense.deleteMany({ groupId: req.params.id });
-
-    res.json({
-      success: true,
-      message: 'Group and all expenses deleted successfully'
-    });
-  } catch (error) {
-    console.error('Delete group error:', error);
-    res.status(500).json({ 
-      success: false, 
-      error: 'Server error deleting group' 
-    });
+// POST /api/groups/:id/leave: leave a group you joined (owners delete instead).
+router.post('/:id/leave', async (req, res) => {
+  const group = await findAccessibleGroup(req.params.id, req.userId);
+  if (isOwner(group, req.userId)) {
+    throw new HttpError(400, 'You own this group, so you can’t leave it. Delete it instead.');
   }
+  group.participants = group.participants.filter((p) => String(p.user) !== String(req.userId));
+  await group.save();
+  res.json({ success: true });
+});
+
+// DELETE /api/groups/:id/people/:userId (owner only): remove someone's access.
+router.delete('/:id/people/:userId', async (req, res) => {
+  const group = await findOwnedGroup(req.params.id, req.userId);
+  if (!mongoose.isValidObjectId(req.params.userId)) throw new HttpError(404, 'That person isn’t in this group');
+  const before = group.participants.length;
+  group.participants = group.participants.filter((p) => String(p.user) !== req.params.userId);
+  if (group.participants.length === before) throw new HttpError(404, 'That person isn’t in this group');
+  await group.save();
+  await send(res, group, req.userId);
 });
 
 module.exports = router;
