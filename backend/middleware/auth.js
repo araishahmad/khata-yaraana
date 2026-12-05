@@ -1,19 +1,45 @@
 const jwt = require('jsonwebtoken');
+const { jwtSecret, jwtAlgorithm } = require('../config/env');
 
-const authMiddleware = (req, res, next) => {
-  try {
-    const token = req.header('Authorization')?.replace('Bearer ', '');
-    
-    if (!token) {
-      return res.status(401).json({ error: 'Authentication required' });
-    }
-    
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    req.userId = decoded.userId;
-    next();
-  } catch (error) {
-    res.status(401).json({ error: 'Invalid token' });
-  }
+const bearerToken = (req) => {
+  const header = req.header('Authorization') || '';
+  return header.startsWith('Bearer ') ? header.slice(7) : null;
 };
 
+/** The user id in a valid token, or throws. */
+function verify(token) {
+  const decoded = jwt.verify(token, jwtSecret, { algorithms: [jwtAlgorithm] });
+  // Tokens issued by the previous server used `id`; current tokens use `userId`.
+  const userId = decoded.userId || decoded.id;
+  if (!userId) throw new Error('Token has no user');
+  return userId;
+}
+
+function authMiddleware(req, res, next) {
+  const token = bearerToken(req);
+  if (!token) {
+    return res.status(401).json({ success: false, error: 'Authentication required' });
+  }
+  try {
+    req.userId = verify(token);
+    next();
+  } catch {
+    res.status(401).json({ success: false, error: 'Your session has expired. Please sign in again.' });
+  }
+}
+
+/** Sets req.userId when a valid token is sent, but lets anonymous requests through. */
+function optionalAuth(req, res, next) {
+  const token = bearerToken(req);
+  if (token) {
+    try {
+      req.userId = verify(token);
+    } catch {
+      // treat an invalid or expired token as signed out
+    }
+  }
+  next();
+}
+
 module.exports = authMiddleware;
+module.exports.optionalAuth = optionalAuth;

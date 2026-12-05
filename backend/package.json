@@ -1,7 +1,17 @@
 {
+  "name": "khata-yaarana-backend",
+  "version": "2.0.0",
+  "private": true,
+  "description": "KhataYaarana API: shared expense tracking for friends, roommates and trips",
+  "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "nodemon server.js"
+    "dev": "nodemon server.js",
+    "seed": "node seed.js",
+    "db:rename": "node scripts/rename-database.js"
+  },
+  "engines": {
+    "node": ">=18"
   },
   "devDependencies": {
     "nodemon": "^3.1.11"
@@ -12,6 +22,7 @@
     "dotenv": "^17.2.3",
     "express": "^5.2.1",
     "jsonwebtoken": "^9.0.3",
-    "mongoose": "^9.0.1"
+    "mongoose": "^9.0.1",
+    "nodemailer": "^10.6.3"
   }
 }

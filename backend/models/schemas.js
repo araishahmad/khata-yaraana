@@ -1,74 +1,114 @@
 const mongoose = require('mongoose');
 
-// User Schema
-const userSchema = new mongoose.Schema({
-  name: { type: String, required: true, trim: true },
-  email: { 
-    type: String, 
-    required: true, 
-    unique: true, 
-    lowercase: true, 
-    trim: true 
+const CATEGORIES = [
+  'Food',
+  'Groceries',
+  'Housing',
+  'Utilities',
+  'Transport',
+  'Travel',
+  'Entertainment',
+  'Shopping',
+  'Other',
+];
+
+const userSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true },
+    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    password: { type: String, required: true },
+    phone: { type: String, trim: true, default: '' },
   },
-  password: { type: String, required: true, minlength: 6 },
-  phone: { type: String, trim: true, default: '' },
-  createdAt: { type: Date, default: Date.now },
-  updatedAt: { type: Date, default: Date.now }
+  { timestamps: true }
+);
+
+// One row per account that has asked to reset its password. Holds the hashed
+// 6-digit code plus the counters that throttle resends and wrong guesses. A used,
+// expired or locked-out code keeps its row (with expiresAt in the past) so the
+// resend limits survive; MongoDB deletes the row itself an hour after the first send.
+const passwordResetSchema = new mongoose.Schema({
+  user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, unique: true },
+  otpHash: { type: String, required: true },
+  // When the current code stops working.
+  expiresAt: { type: Date, required: true },
+  // Wrong or right submissions made against the current code.
+  attempts: { type: Number, default: 0 },
+  lastSentAt: { type: Date, required: true },
+  // Codes sent since windowStartedAt (the first send of the current hour).
+  sendsInWindow: { type: Number, default: 1 },
+  windowStartedAt: { type: Date, required: true },
+  purgeAt: { type: Date, required: true },
 });
+passwordResetSchema.index({ purgeAt: 1 }, { expireAfterSeconds: 0 });
 
-userSchema.index({ email: 1 });
+// A person (account) who joined someone else's group through its invite code,
+// and which of the group's member names they are.
+const participantSchema = new mongoose.Schema(
+  {
+    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    member: { type: String, required: true, trim: true },
+    joinedAt: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
 
-// Group Schema
-const groupSchema = new mongoose.Schema({
-  name: { type: String, required: true, trim: true },
-  members: [{ type: String, required: true }],
-  createdBy: { 
-    type: mongoose.Schema.Types.ObjectId, 
-    ref: 'User', 
-    required: true 
+const groupSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true },
+    members: [{ type: String, required: true, trim: true }],
+    // The owner: the only one who can edit, delete or reset the invite code.
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    // Secret code behind the group's share link. Resetting it invalidates old links.
+    inviteCode: { type: String, unique: true, sparse: true },
+    participants: { type: [participantSchema], default: [] },
   },
-  createdAt: { type: Date, default: Date.now },
-  updatedAt: { type: Date, default: Date.now }
-});
+  { timestamps: true }
+);
 
-groupSchema.index({ createdBy: 1 });
+groupSchema.index({ 'participants.user': 1 });
 
-// Expense Schema
-const expenseSchema = new mongoose.Schema({
-  groupId: { 
-    type: mongoose.Schema.Types.ObjectId, 
-    ref: 'Group', 
-    required: true 
+const expenseSchema = new mongoose.Schema(
+  {
+    groupId: { type: mongoose.Schema.Types.ObjectId, ref: 'Group', required: true },
+    title: { type: String, required: true, trim: true },
+    amount: { type: Number, required: true, min: 0.01 },
+    paidBy: { type: String, required: true },
+    date: { type: Date, required: true },
+    splitAmong: [{ type: String, required: true }],
+    splitMethod: { type: String, enum: ['equal', 'custom'], default: 'equal' },
+    // Per-person amounts for custom splits. An array (not a Map) so names may contain ".".
+    customShares: {
+      type: [{ _id: false, member: { type: String, required: true }, amount: { type: Number, required: true, min: 0 } }],
+      default: undefined,
+    },
+    // Legacy storage for custom splits; read-only, cleared whenever an expense is saved.
+    customAmounts: { type: Map, of: Number, default: undefined },
+    category: { type: String, enum: CATEGORIES, default: 'Other' },
+    // Not required: expenses written by the previous server have no creator recorded.
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   },
-  title: { type: String, required: true, trim: true },
-  amount: { type: Number, required: true, min: 0.01 },
-  paidBy: { type: String, required: true },
-  date: { type: Date, required: true },
-  splitAmong: [{ type: String, required: true }],
-  splitMethod: { 
-    type: String, 
-    enum: ['equal', 'custom'], 
-    default: 'equal' 
-  },
-  customAmounts: { type: Map, of: Number, default: null },
-  category: { 
-    type: String, 
-    enum: ['Food', 'Housing', 'Groceries', 'Transport', 'Entertainment', 'Other'],
-    default: 'Other' 
-  },
-  createdBy: { 
-    type: mongoose.Schema.Types.ObjectId, 
-    ref: 'User', 
-    required: true 
-  },
-  createdAt: { type: Date, default: Date.now },
-  updatedAt: { type: Date, default: Date.now }
-});
+  { timestamps: true }
+);
 
 expenseSchema.index({ groupId: 1, date: -1 });
 
+const settlementSchema = new mongoose.Schema(
+  {
+    groupId: { type: mongoose.Schema.Types.ObjectId, ref: 'Group', required: true, index: true },
+    from: { type: String, required: true },
+    to: { type: String, required: true },
+    amount: { type: Number, required: true, min: 0.01 },
+    settledAt: { type: Date, default: Date.now },
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  },
+  { timestamps: true }
+);
+
 module.exports = {
+  CATEGORIES,
   User: mongoose.model('User', userSchema),
+  PasswordReset: mongoose.model('PasswordReset', passwordResetSchema),
   Group: mongoose.model('Group', groupSchema),
-  Expense: mongoose.model('Expense', expenseSchema)
+  Expense: mongoose.model('Expense', expenseSchema),
+  Settlement: mongoose.model('Settlement', settlementSchema),
 };

@@ -1,199 +1,74 @@
 const express = require('express');
-const router = express.Router();
-const { Group, Expense } = require('../models/schemas');
+const { Expense, Settlement } = require('../models/schemas');
 const authMiddleware = require('../middleware/auth');
+const { serializeExpense, serializeSettlement } = require('../lib/serialize');
+const { accessibleGroupIds, findAccessibleGroup } = require('../lib/access');
+const { summarizeGroup } = require('../lib/ledger');
 
-// Apply authentication to all routes
+const router = express.Router();
 router.use(authMiddleware);
 
-// Helper function to calculate balances
-function calculateBalances(expenses, members) {
-  const balances = {};
-  members.forEach(member => {
-    balances[member] = 0;
-  });
-  
-  expenses.forEach(expense => {
-    if (expense.splitMethod === 'custom' && expense.customAmounts) {
-      // Use custom amounts
-      for (const [member, amount] of expense.customAmounts) {
-        if (balances.hasOwnProperty(member)) {
-          balances[member] -= amount;
-        }
-      }
-    } else {
-      // Equal split
-      const splitCount = expense.splitAmong.length;
-      const sharePerPerson = expense.amount / splitCount;
-      
-      expense.splitAmong.forEach(member => {
-        if (balances.hasOwnProperty(member)) {
-          balances[member] -= sharePerPerson;
-        }
-      });
-    }
-    
-    // Add full amount to person who paid
-    if (balances.hasOwnProperty(expense.paidBy)) {
-      balances[expense.paidBy] += expense.amount;
-    }
-  });
-  
-  return balances;
-}
-
-// Helper function to calculate settlements
-function calculateSettlements(balances) {
-  const settlements = [];
-  const members = Object.keys(balances);
-  const balanceCopy = { ...balances };
-  
-  for (let i = 0; i < members.length; i++) {
-    for (let j = i + 1; j < members.length; j++) {
-      const member1 = members[i];
-      const member2 = members[j];
-      const balance1 = balanceCopy[member1];
-      const balance2 = balanceCopy[member2];
-      
-      if (balance1 > 0.01 && balance2 < -0.01) {
-        const amount = Math.min(balance1, -balance2);
-        settlements.push({ 
-          from: member2, 
-          to: member1, 
-          amount: amount 
-        });
-        balanceCopy[member1] -= amount;
-        balanceCopy[member2] += amount;
-      }
-    }
+function summarizeSpending(expenses) {
+  const totalSpending = expenses.reduce((sum, expense) => sum + expense.amount, 0);
+  const categoryData = {};
+  for (const expense of expenses) {
+    categoryData[expense.category] = (categoryData[expense.category] || 0) + expense.amount;
   }
-  
-  return settlements;
+  return {
+    totalSpending,
+    averageExpense: expenses.length > 0 ? totalSpending / expenses.length : 0,
+    totalExpenses: expenses.length,
+    categoryData,
+  };
 }
 
-// @route   GET /api/analytics/group/:groupId
-// @desc    Get analytics for a specific group
-// @access  Private
+const recent = (expenses, count) =>
+  expenses.slice(0, count).map(({ id, title, amount, paidBy, date, category }) => ({
+    id,
+    title,
+    amount,
+    paidBy,
+    date,
+    category,
+  }));
+
+// GET /api/analytics/group/:groupId
 router.get('/group/:groupId', async (req, res) => {
-  try {
-    // Verify group exists and user has access
-    const group = await Group.findOne({
-      _id: req.params.groupId,
-      createdBy: req.userId
-    });
+  const group = await findAccessibleGroup(req.params.groupId, req.userId);
+  const [expenseDocs, settlementDocs] = await Promise.all([
+    Expense.find({ groupId: group._id }).sort({ date: -1, createdAt: -1 }),
+    Settlement.find({ groupId: group._id }),
+  ]);
+  const expenses = expenseDocs.map(serializeExpense);
+  const spending = summarizeSpending(expenses);
+  const { balances, settlements } = summarizeGroup(group.members, expenses, settlementDocs.map(serializeSettlement));
 
-    if (!group) {
-      return res.status(404).json({ 
-        success: false, 
-        error: 'Group not found' 
-      });
-    }
-
-    const expenses = await Expense.find({ groupId: req.params.groupId });
-
-    // Calculate totals
-    const totalSpending = expenses.reduce((sum, e) => sum + e.amount, 0);
-    const averageExpense = expenses.length > 0 ? totalSpending / expenses.length : 0;
-    const splitPerPerson = totalSpending / group.members.length;
-
-    // Category breakdown
-    const categoryData = {};
-    expenses.forEach(expense => {
-      const category = expense.category || 'Other';
-      categoryData[category] = (categoryData[category] || 0) + expense.amount;
-    });
-
-    // Calculate balances and settlements
-    const balances = calculateBalances(expenses, group.members);
-    const settlements = calculateSettlements(balances);
-
-    // Recent expenses
-    const recentExpenses = expenses
-      .sort((a, b) => new Date(b.date) - new Date(a.date))
-      .slice(0, 5);
-
-    res.json({
-      success: true,
-      analytics: {
-        totalSpending,
-        averageExpense,
-        splitPerPerson,
-        totalExpenses: expenses.length,
-        categoryData,
-        balances,
-        settlements,
-        recentExpenses: recentExpenses.map(e => ({
-          id: e._id,
-          title: e.title,
-          amount: e.amount,
-          paidBy: e.paidBy,
-          date: e.date,
-          category: e.category
-        }))
-      }
-    });
-  } catch (error) {
-    console.error('Get group analytics error:', error);
-    res.status(500).json({ 
-      success: false, 
-      error: 'Server error fetching analytics' 
-    });
-  }
+  res.json({
+    success: true,
+    analytics: {
+      ...spending,
+      splitPerPerson: group.members.length > 0 ? spending.totalSpending / group.members.length : 0,
+      balances,
+      settlements,
+      recentExpenses: recent(expenses, 5),
+    },
+  });
 });
 
-// @route   GET /api/analytics/user
-// @desc    Get analytics for all user's groups
-// @access  Private
+// GET /api/analytics/user
 router.get('/user', async (req, res) => {
-  try {
-    // Get all user's groups
-    const groups = await Group.find({ createdBy: req.userId });
-    const groupIds = groups.map(g => g._id);
+  const groupIds = await accessibleGroupIds(req.userId);
+  const expenseDocs = await Expense.find({ groupId: { $in: groupIds } }).sort({ date: -1, createdAt: -1 });
+  const expenses = expenseDocs.map(serializeExpense);
 
-    // Get all expenses
-    const expenses = await Expense.find({ groupId: { $in: groupIds } });
-
-    // Calculate totals
-    const totalSpending = expenses.reduce((sum, e) => sum + e.amount, 0);
-    const averageExpense = expenses.length > 0 ? totalSpending / expenses.length : 0;
-
-    // Category breakdown
-    const categoryData = {};
-    expenses.forEach(expense => {
-      const category = expense.category || 'Other';
-      categoryData[category] = (categoryData[category] || 0) + expense.amount;
-    });
-
-    // Recent expenses
-    const recentExpenses = expenses
-      .sort((a, b) => new Date(b.date) - new Date(a.date))
-      .slice(0, 10);
-
-    res.json({
-      success: true,
-      analytics: {
-        totalSpending,
-        averageExpense,
-        totalExpenses: expenses.length,
-        totalGroups: groups.length,
-        categoryData,
-        recentExpenses: recentExpenses.map(e => ({
-          id: e._id,
-          title: e.title,
-          amount: e.amount,
-          paidBy: e.paidBy,
-          date: e.date,
-          category: e.category
-        }))
-      }
-    });
-  } catch (error) {
-    console.error('Get user analytics error:', error);
-    res.status(500).json({ 
-      success: false, 
-      error: 'Server error fetching analytics' 
-    });
-  }
+  res.json({
+    success: true,
+    analytics: {
+      ...summarizeSpending(expenses),
+      totalGroups: groupIds.length,
+      recentExpenses: recent(expenses, 10),
+    },
+  });
 });
 
 module.exports = router;
