@@ -29,7 +29,7 @@ frontend/   React 18 + TypeScript + Vite + Tailwind CSS v4 single-page app
 
 ## Getting started
 
-You need Node.js 18 or newer and a running MongoDB instance (local or Atlas).
+You need Node.js 20.19 or newer (22 or 24 LTS recommended; Mongoose 9 requires 20.19+) and a running MongoDB instance (local or Atlas).
 
 ### 1. Backend
 
@@ -52,7 +52,7 @@ Changing the secret signs everyone out.
 
 ### Password reset
 
-On the sign-in screen, **Forgot password?** asks for your email, sends a 6-digit code, then asks for the code and a new password. Codes expire after 10 minutes, work once, and are stored only as a hash. A code is locked after 5 wrong tries, and each account can request a new one at most once a minute and 5 times an hour.
+On the sign-in screen, **Forgot password?** asks for your email, sends a 6-digit code, then asks for the code and a new password. Codes expire after 10 minutes, work once, and are stored only as a hash. A code is locked after 5 wrong tries, and each account can request a new one at most once a minute and 5 times an hour. Each IP address is also limited to 20 failed sign-ins, and 20 sign-up and password-reset requests, per 15 minutes.
 
 The code is sent through any SMTP account (the `SMTP_*` variables below). With Gmail, turn on 2-Step Verification, create an [App Password](https://myaccount.google.com/apppasswords) and use that as `SMTP_PASS`, not your normal password.
 
@@ -75,6 +75,10 @@ cd frontend && npm run build    # creates frontend/dist
 cd ../backend && npm start      # serves the API and the built app on one port
 ```
 
+On a server, set `NODE_ENV=production` and keep `HOST=127.0.0.1` (the default) so the app is reachable only through a reverse proxy such as nginx, which handles HTTPS. Behind a proxy on the same machine, the default `TRUST_PROXY=loopback` lets the sign-in rate limits see each visitor's real IP. Don't run `npm run seed` on a live server: it creates a demo account with a public password, and `--reset` deletes all data.
+
+The server sends security headers (Content-Security-Policy, HSTS and others). If you add scripts, fonts or images from another site, allow that site in the policy in `backend/server.js`.
+
 If the frontend is hosted separately, build it with `VITE_API_URL=https://your-api.example.com/api`.
 
 Invite links are built from the address the app is opened at (for example `https://your-domain.com/#/join/K7QM4XRP`), so they work on your live domain with no extra settings. The app uses `#/` routes, so the host needs no rewrite rules for them. Serve the site over HTTPS: the "Copy" buttons and the phone's share sheet need it (copying still works over plain HTTP through a fallback).
@@ -89,6 +93,10 @@ Existing groups get an invite code automatically the first time the server start
 | `JWT_SECRET`     | none                                  | **Required.** Random, at least 32 characters. |
 | `JWT_EXPIRES_IN` | `7d`                                  | Session length.                          |
 | `PORT`           | `5000`                                |                                          |
+| `HOST`           | `127.0.0.1`                           | Listen address. Only this machine can connect; use `0.0.0.0` to accept connections from other machines. |
+| `NODE_ENV`       | none                                  | `production` on a live server.           |
+| `TRUST_PROXY`    | `loopback`                            | Proxies trusted to report the visitor's IP: `loopback`, `false`, a hop count or a subnet. |
+| `CORS_ORIGIN`    | none                                  | Comma-separated origins allowed to call the API from another site. Not needed when the API serves the frontend. |
 | `SMTP_HOST`      | none                                  | Mail server for password-reset codes, e.g. `smtp.gmail.com`. |
 | `SMTP_PORT`      | `587`                                 | Use `465` with `SMTP_SECURE=true` for implicit TLS. |
 | `SMTP_SECURE`    | `false`                               | `true` for port 465.                     |

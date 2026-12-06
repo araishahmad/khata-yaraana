@@ -1,6 +1,7 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const { rateLimit } = require('express-rate-limit');
 const { User, PasswordReset } = require('../models/schemas');
 const authMiddleware = require('../middleware/auth');
 const { HttpError } = require('../middleware/errors');
@@ -11,6 +12,25 @@ const mailer = require('../lib/mailer');
 const { generateOtp, hashOtp, otpMatches } = require('../lib/otp');
 
 const router = express.Router();
+
+// Per-IP limits against password guessing and email flooding. Kept generous because
+// many people can share one IP (mobile networks, offices, hostels).
+const limitReached = (message) => (req, res) => res.status(429).json({ success: false, error: message });
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60_000,
+  limit: 20,
+  skipSuccessfulRequests: true, // only failed sign-ins count
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  handler: limitReached('Too many failed sign-in attempts. Please wait 15 minutes and try again.'),
+});
+const accountLimiter = rateLimit({
+  windowMs: 15 * 60_000,
+  limit: 20, // shared by sign-up, forgot-password and reset-password
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  handler: limitReached('Too many requests. Please wait 15 minutes and try again.'),
+});
 
 const RESET = {
   otpMinutes: 10, // how long an emailed code works
@@ -35,7 +55,7 @@ async function assertEmailAvailable(email, exceptUserId) {
 }
 
 // POST /api/auth/signup
-router.post('/signup', async (req, res) => {
+router.post('/signup', accountLimiter, async (req, res) => {
   const name = requireString(req.body.name, 'Name', LIMITS.userName);
   const email = parseEmail(req.body.email);
   const password = parsePassword(req.body.password);
@@ -48,7 +68,7 @@ router.post('/signup', async (req, res) => {
 });
 
 // POST /api/auth/login
-router.post('/login', async (req, res) => {
+router.post('/login', loginLimiter, async (req, res) => {
   const { email, password } = req.body;
   if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
     throw new HttpError(400, 'Enter your email and password');
@@ -146,7 +166,7 @@ async function storeResetCode(userId, otp, now) {
 
 // POST /api/auth/forgot-password — emails a 6-digit code if an account has this email.
 // The answer is always the same, so it can't be used to find out who has an account.
-router.post('/forgot-password', async (req, res) => {
+router.post('/forgot-password', accountLimiter, async (req, res) => {
   const email = parseEmail(req.body.email);
   const reply = {
     success: true,
@@ -175,7 +195,7 @@ router.post('/forgot-password', async (req, res) => {
 });
 
 // POST /api/auth/reset-password — sets a new password when the emailed code is right.
-router.post('/reset-password', async (req, res) => {
+router.post('/reset-password', accountLimiter, async (req, res) => {
   const email = parseEmail(req.body.email);
   const otp = typeof req.body.otp === 'string' ? req.body.otp.trim() : '';
   if (!/^\d{6}$/.test(otp)) throw new HttpError(400, 'Enter the 6-digit code from your email');
