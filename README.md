@@ -7,6 +7,7 @@ KhataYaarana is a shared expense tracker for friends, roommates, trips and offic
 - **Groups** for every hostel room, trip or team, with members who don't need their own accounts.
 - **Expenses** with a category and date, split equally or by custom amounts. Splits are calculated to the paisa, so they always add up.
 - **Balances and settle up.** KhataYaarana suggests the fewest payments that clear every debt, and you can record (or undo) each settlement.
+- **Payment details.** People can save up to 5 bank accounts (account number or IBAN) and mobile wallets (JazzCash, Easypaisa or another) in their profile, with one preferred. Next to **Settle up**, whoever owes them sees where to send the money, can copy the number and amount, and can mark it as paid. Only people who share a group with them can see the details, and only they can change them. IBANs are checked for typos.
 - **Sharing.** Every group has its own invite link and 8-character code (like `K7QM-4XRP`). Anyone you send it to signs in, picks which member they are (or adds themselves), and the group then appears in their account. Everyone in a group can add expenses and record settlements. Only the owner can edit or delete the group, reset the invite link, or remove people. Groups refresh when you come back to the tab, so you see what others added.
 - **Analytics.** Spending by category, over time, by group and by member (paid vs. fair share).
 - **Accounts** with email and password, profile and password changes, and a "Forgot password?" reset that emails a 6-digit code (see [Password reset](#password-reset)).
@@ -19,7 +20,7 @@ backend/    Express 5 + MongoDB (Mongoose) REST API
   lib/         ledger maths, validation and response serializers
   middleware/  authentication and error handling
   models/      User, Group, Expense and Settlement schemas
-  routes/      /api/auth (incl. password reset), /api/groups, /api/expenses, /api/settlements, /api/analytics, /api/invites
+  routes/      /api/auth (incl. password reset and payment details), /api/groups, /api/expenses, /api/settlements, /api/analytics, /api/invites
   seed.js      demo data
 frontend/   React 18 + TypeScript + Vite + Tailwind CSS v4 single-page app
   src/components/  buttons, forms, dialogs, charts and other UI building blocks

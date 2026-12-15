@@ -140,12 +140,83 @@ function parseExpense(body, group) {
 }
 
 
+// --- Payment details ------------------------------------------------------------
+// Keep in step with frontend/src/lib/payment.ts.
+
+const PAYMENT_LIMITS = { methods: 5, provider: 60, accountTitle: 60 };
+
+/** ISO 13616 check: move the first four characters to the end, letters to numbers, mod 97 must be 1. */
+function ibanChecksumOk(iban) {
+  const rearranged = iban.slice(4) + iban.slice(0, 4);
+  let remainder = 0;
+  for (const char of rearranged) {
+    const value = /[A-Z]/.test(char) ? String(char.charCodeAt(0) - 55) : char;
+    for (const digit of value) remainder = (remainder * 10 + Number(digit)) % 97;
+  }
+  return remainder === 1;
+}
+
+/** "PK36 SCBL-0000…" or "0123-4567890-01" -> "PK36SCBL0000…" / "0123456789001". Throws if not valid. */
+function parseBankAccountNumber(value) {
+  const raw = requireString(value, 'Account number or IBAN', 60);
+  const compact = raw.replace(/[\s-]/g, '').toUpperCase();
+  if (/^[A-Z]{2}/.test(compact)) {
+    if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(compact)) throw new HttpError(400, 'That IBAN doesn’t look right. Check it and try again');
+    if (compact.startsWith('PK') && compact.length !== 24) throw new HttpError(400, 'A Pakistani IBAN has 24 characters (PK + 22)');
+    if (!ibanChecksumOk(compact)) throw new HttpError(400, 'That IBAN has a typo (its check digits don’t match). Check it and try again');
+    return compact;
+  }
+  if (!/^\d{6,30}$/.test(compact)) throw new HttpError(400, 'Enter the account number (digits only) or the IBAN');
+  return compact;
+}
+
+/** "+92 300 1234567" or "0300-1234567" -> "03001234567". Throws if not a Pakistani mobile number. */
+function parseWalletNumber(value) {
+  const raw = requireString(value, 'Mobile number', 30);
+  let digits = raw.replace(/[\s()-]/g, '');
+  if (digits.startsWith('+92')) digits = '0' + digits.slice(3);
+  else if (digits.startsWith('0092')) digits = '0' + digits.slice(4);
+  else if (digits.startsWith('92') && digits.length === 12) digits = '0' + digits.slice(2);
+  if (!/^03\d{9}$/.test(digits)) throw new HttpError(400, 'Enter the wallet’s mobile number, like 0300 1234567');
+  return digits;
+}
+
+/** The full, ordered list of someone's payment methods (the first is their preferred one). */
+function parsePaymentMethods(value) {
+  if (!Array.isArray(value)) throw new HttpError(400, 'Payment details must be a list');
+  if (value.length > PAYMENT_LIMITS.methods) {
+    throw new HttpError(400, `You can add up to ${PAYMENT_LIMITS.methods} accounts and wallets`);
+  }
+  const seen = new Set();
+  const seenIds = new Set();
+  return value.map((item) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new HttpError(400, 'Invalid payment details');
+    const type = item.type;
+    if (type !== 'bank' && type !== 'wallet') throw new HttpError(400, 'Choose a bank account or a mobile wallet');
+    const provider = requireString(item.provider, type === 'bank' ? 'Bank name' : 'Wallet', PAYMENT_LIMITS.provider);
+    const accountTitle = requireString(item.accountTitle, 'Account title', PAYMENT_LIMITS.accountTitle);
+    const accountNumber = type === 'bank' ? parseBankAccountNumber(item.accountNumber) : parseWalletNumber(item.accountNumber);
+    const key = `${type}:${accountNumber}`;
+    if (seen.has(key)) throw new HttpError(400, 'That account is already in your list');
+    seen.add(key);
+    const method = { type, provider, accountTitle, accountNumber };
+    // Keep the id of an existing entry so it stays the same across edits (new ones get a fresh id).
+    if (typeof item.id === 'string' && /^[a-f0-9]{24}$/i.test(item.id) && !seenIds.has(item.id)) {
+      seenIds.add(item.id);
+      method._id = item.id;
+    }
+    return method;
+  });
+}
+
 module.exports = {
   LIMITS,
+  PAYMENT_LIMITS,
   requireString,
   parseEmail,
   parsePassword,
   parseMembers,
   parseAmount,
   parseExpense,
+  parsePaymentMethods,
 };

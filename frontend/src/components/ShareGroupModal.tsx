@@ -1,45 +1,15 @@
-import { useEffect, useState } from 'react';
-import { Check, Copy, Link2, LogOut, MessageCircle, RefreshCw, Share2, UserMinus, type LucideIcon } from 'lucide-react';
+import { useState } from 'react';
+import { Link2, LogOut, MessageCircle, RefreshCw, Share2, UserMinus } from 'lucide-react';
 import { useAppData } from '../lib/store';
 import { cx } from '../lib/format';
-import { copyText, formatInviteCode, inviteLink, inviteMessage } from '../lib/invite';
+import { formatInviteCode, inviteLink, inviteMessage } from '../lib/invite';
 import type { Group, Person } from '../lib/types';
 import { Button, IconButton, buttonClasses } from './Button';
 import { ConfirmDialog, Modal, useDialogState } from './Dialog';
 import { Avatar, Pill } from './Display';
+import { CopyButton } from './CopyButton';
 
 type Confirm = { type: 'reset' } | { type: 'leave' } | { type: 'remove'; person: Person } | null;
-
-/** Copies `text`; the label briefly turns into a tick and `doneLabel`. */
-function CopyButton({
-  text,
-  label,
-  doneLabel,
-  icon = Copy,
-  variant = 'primary',
-  size = 'md',
-  className,
-}: {
-  text: string;
-  label: string;
-  doneLabel: string;
-  icon?: LucideIcon;
-  variant?: 'primary' | 'ghost';
-  size?: 'sm' | 'md' | 'lg';
-  className?: string;
-}) {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), 1800);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
-  return (
-    <Button variant={variant} size={size} icon={copied ? Check : icon} onClick={async () => setCopied(await copyText(text))} className={className}>
-      <span aria-live="polite">{copied ? doneLabel : label}</span>
-    </Button>
-  );
-}
 
 export function ShareGroupModal({ group, onClose, onLeft }: { group: Group; onClose: () => void; onLeft: () => void }) {
   const { user, resetInviteCode, removePerson, leaveGroup, withErrorToast } = useAppData();

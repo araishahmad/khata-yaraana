@@ -114,7 +114,13 @@ export function GroupFormModal({ group, onClose, onCreated, onDeleted }: GroupFo
         footer={
           <>
             {isEdit && (
-              <Button variant="dangerGhost" icon={Trash2} className="sm:mr-auto" onClick={() => setConfirmDelete(true)} disabled={busy}>
+              <Button
+                variant="dangerGhost"
+                icon={Trash2}
+                className="max-sm:order-last max-sm:col-span-full sm:mr-auto"
+                onClick={() => setConfirmDelete(true)}
+                disabled={busy}
+              >
                 Delete group
               </Button>
             )}

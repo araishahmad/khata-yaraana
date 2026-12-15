@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { api, ApiError } from './api';
 import { formatMoney } from './format';
 import { useToast } from '../components/Toast';
-import type { Expense, ExpenseInput, Group, GroupInput, JoinChoice, ProfileInput, Settlement, Transfer, User } from './types';
+import type { Expense, ExpenseInput, Group, GroupInput, JoinChoice, PaymentMethodInput, ProfileInput, Settlement, Transfer, User } from './types';
 
 export interface LoadedData {
   user: User;
@@ -30,6 +30,8 @@ interface AppData extends LoadedData {
   recordSettlement: (groupId: string, transfer: Transfer) => Promise<void>;
   undoSettlement: (id: string) => Promise<void>;
   updateProfile: (input: ProfileInput) => Promise<User>;
+  /** Saves your full list of bank accounts and wallets, in order (the first is preferred). */
+  updatePaymentMethods: (methods: PaymentMethodInput[], message?: string) => Promise<User>;
   resetInviteCode: (groupId: string) => Promise<Group>;
   leaveGroup: (groupId: string, beforeRemove?: () => void) => Promise<void>;
   removePerson: (groupId: string, userId: string) => Promise<Group>;
@@ -206,6 +208,20 @@ export function AppDataProvider({ initial, onLogout, children }: { initial: Load
         const user = await api.updateProfile(input);
         setData((d) => ({ ...d, user }));
         notify('Profile saved');
+        return user;
+      },
+      async updatePaymentMethods(methods: PaymentMethodInput[], message = 'Payment details saved') {
+        const user = await api.updatePaymentMethods(methods);
+        setData((d) => ({
+          ...d,
+          user,
+          // Your own entry in every group shows the new details straight away.
+          groups: d.groups.map((group) => ({
+            ...group,
+            people: group.people.map((person) => (person.userId === user.id ? { ...person, paymentMethods: user.paymentMethods } : person)),
+          })),
+        }));
+        notify(message);
         return user;
       },
     }),

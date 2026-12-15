@@ -2,13 +2,26 @@ import { forwardRef, type InputHTMLAttributes, type ReactNode, type SelectHTMLAt
 import { ChevronDown, CircleAlert } from 'lucide-react';
 import { cx, sanitizeMoneyInput } from '../lib/format';
 
-// 16px text on small screens: anything smaller makes iOS Safari zoom the page on focus.
-export const inputClasses =
-  'h-12 w-full rounded-lg border border-line-strong bg-paper px-4 text-base text-ink sm:text-[0.95rem] ' +
+// The look every text field, select and date field shares. Height, side padding and
+// text size are added per control below, so two classes never fight over them (which
+// made some fields render at the wrong size). `appearance-none` drops iOS Safari's own
+// field styling so every field looks and measures the same.
+const fieldBase =
+  'block w-full min-w-0 appearance-none rounded-lg border border-line-strong bg-paper text-ink ' +
   'shadow-[inset_0_1px_2px_rgb(22_53_47/0.04)] transition-[border-color,box-shadow,background-color] duration-200 ' +
   'hover:border-forest/40 focus:border-brass focus:bg-paper focus:outline-none focus:ring-4 focus:ring-brass/20 ' +
   'aria-[invalid=true]:border-danger aria-[invalid=true]:focus:ring-danger/15 ' +
   'disabled:cursor-not-allowed disabled:border-line disabled:bg-ivory disabled:text-ink-muted';
+// Always 16px: anything smaller makes iOS Safari zoom the page when a field is tapped,
+// and an iPhone turned sideways is as wide as a small tablet, so no breakpoint is safe.
+const fieldText = 'text-base';
+
+/** A standard 48px field. */
+export const inputClasses = cx(fieldBase, fieldText, 'h-12 px-4');
+
+/** Side padding, unless the caller sets its own (e.g. room for a show-password button). */
+const sidePadding = (className = '') =>
+  cx(!/(^|\s)(px|pl)-/.test(className) && 'pl-4', !/(^|\s)(px|pr)-/.test(className) && 'pr-4');
 
 interface FieldProps {
   label: string;
@@ -52,7 +65,7 @@ export const TextInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLIn
   { className, ...rest },
   ref
 ) {
-  return <input ref={ref} className={cx(inputClasses, className)} {...rest} />;
+  return <input ref={ref} className={cx(fieldBase, fieldText, 'h-12', sidePadding(className), className)} {...rest} />;
 });
 
 interface MoneyInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'value' | 'size'> {
@@ -88,9 +101,9 @@ export const MoneyInput = forwardRef<HTMLInputElement, MoneyInputProps>(function
           if (next !== null) onValueChange(next);
         }}
         className={cx(
-          inputClasses,
+          fieldBase,
           'tabular-nums',
-          compact ? 'h-10 pl-9 pr-3 text-right sm:text-sm' : 'pl-11'
+          compact ? cx(fieldText, 'h-11 pl-9 pr-3 text-right') : cx(fieldText, 'h-12 pl-11 pr-4')
         )}
         {...rest}
       />
@@ -104,7 +117,7 @@ export const SelectInput = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HT
 ) {
   return (
     <div className={cx('group relative', className)}>
-      <select ref={ref} className={cx(inputClasses, 'cursor-pointer appearance-none pr-10')} {...rest}>
+      <select ref={ref} className={cx(fieldBase, fieldText, 'h-12 cursor-pointer pl-4 pr-10')} {...rest}>
         {children}
       </select>
       <ChevronDown

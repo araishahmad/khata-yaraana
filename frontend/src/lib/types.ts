@@ -13,11 +13,30 @@ export const CATEGORIES = [
 export type Category = (typeof CATEGORIES)[number];
 export type SplitMethod = 'equal' | 'custom';
 
+export type PaymentType = 'bank' | 'wallet';
+
+/** Where someone can be paid. Their group mates see these next to "Settle up". */
+export interface PaymentMethod {
+  id: string;
+  type: PaymentType;
+  /** Bank name, or the wallet's name (JazzCash, Easypaisa, ...). */
+  provider: string;
+  /** Name the account is registered in. */
+  accountTitle: string;
+  /** Account number or IBAN without spaces, or the wallet's number (03XXXXXXXXX). */
+  accountNumber: string;
+}
+
+/** A payment method being saved; new ones have no id yet. */
+export type PaymentMethodInput = Omit<PaymentMethod, 'id'> & { id?: string };
+
 export interface User {
   id: string;
   name: string;
   email: string;
   phone: string;
+  /** In order of preference: the first is the preferred one. */
+  paymentMethods: PaymentMethod[];
 }
 
 /** Someone with an account who can open the group: its owner or a person who joined. */
@@ -28,6 +47,8 @@ export interface Person {
   member: string | null;
   role: 'owner' | 'member';
   joinedAt: string;
+  /** Their bank accounts and wallets, preferred first. */
+  paymentMethods: PaymentMethod[];
 }
 
 export interface Group {

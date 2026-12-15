@@ -3,6 +3,7 @@ import {
   ArrowRight,
   ChartColumn,
   Check,
+  ChevronRight,
   CircleCheck,
   HandCoins,
   History,
@@ -15,11 +16,13 @@ import {
   Undo2,
   Users,
   Wallet,
+  Landmark,
 } from 'lucide-react';
 import { useAppData } from '../lib/store';
 import { computeBalances, suggestTransfers, sumAmounts } from '../lib/ledger';
 import { CATEGORY_ICONS } from '../lib/categories';
 import { formatDate, formatMoney, formatSignedMoney, plural } from '../lib/format';
+import { maskedNumber, payeeOf } from '../lib/payment';
 
 import { href } from '../hooks/useHashRoute';
 import type { Expense, Group, Settlement, Transfer } from '../lib/types';
@@ -30,6 +33,7 @@ import { ConfirmDialog } from '../components/Dialog';
 import { ExpenseFormModal } from '../components/ExpenseFormModal';
 import { GroupFormModal } from '../components/GroupFormModal';
 import { ShareGroupModal } from '../components/ShareGroupModal';
+import { PayDetailsModal, paymentIcon } from '../components/PaymentDetails';
 import type { HeroAction } from '../components/PageHero';
 
 type Editor = { type: 'addExpense' } | { type: 'editExpense'; expense: Expense } | { type: 'editGroup' } | { type: 'share' } | null;
@@ -40,10 +44,12 @@ type Confirm =
   | null;
 
 export function GroupView({ group, onDeleted }: { group: Group; onDeleted: () => void }) {
-  const { expenses: allExpenses, settlements: allSettlements, deleteExpense, recordSettlement, undoSettlement, withErrorToast } =
+  const { user, expenses: allExpenses, settlements: allSettlements, deleteExpense, recordSettlement, undoSettlement, withErrorToast } =
     useAppData();
   const [editor, setEditor] = useState<Editor>(null);
   const [confirm, setConfirm] = useState<Confirm>(null);
+  // Where to send money: a member's payment details, for a suggested payment or on their own.
+  const [paying, setPaying] = useState<{ member: string; transfer?: Transfer } | null>(null);
 
   const expenses = useMemo(
     () =>
@@ -138,6 +144,14 @@ export function GroupView({ group, onDeleted }: { group: Group; onDeleted: () =>
                       paid <span className="font-bold text-ink tabular-nums">{formatMoney(paidByMember(member))}</span>
                     </span>
                   </span>
+                  {payeeOf(group, member).methods.length > 0 && (
+                    <IconButton
+                      label={`${member}’s payment details`}
+                      icon={Landmark}
+                      onClick={() => setPaying({ member })}
+                      className="-my-1 -mr-1.5"
+                    />
+                  )}
                 </li>
               ))}
             </ul>
@@ -175,28 +189,15 @@ export function GroupView({ group, onDeleted }: { group: Group; onDeleted: () =>
             {transfers.length > 0 ? (
               <ul className="space-y-2.5">
                 {transfers.map((transfer) => (
-                  <li
+                  <SettleRow
                     key={`${transfer.from}->${transfer.to}`}
-                    className="flex items-center gap-3 rounded-xl border border-brass/35 bg-brass-soft/70 py-3 pl-3.5 pr-3 reveal"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="flex flex-wrap items-center gap-x-1.5 text-sm">
-                        <span className="font-semibold">{transfer.from}</span>
-                        <ArrowRight size={14} className="text-brass-ink" aria-hidden />
-                        <span className="sr-only">pays</span>
-                        <span className="font-semibold">{transfer.to}</span>
-                      </p>
-                      <p className="mt-0.5 font-bold tabular-nums text-ink">{formatMoney(transfer.amount)}</p>
-                    </div>
-                    <Button
-                      size="sm"
-                      icon={Check}
-                      aria-label={`Settle: ${transfer.from} pays ${transfer.to} ${formatMoney(transfer.amount)}`}
-                      onClick={() => setConfirm({ type: 'settle', transfer })}
-                    >
-                      Settle
-                    </Button>
-                  </li>
+                    group={group}
+                    transfer={transfer}
+                    isMe={(member) => member === group.myMember}
+                    myUserId={user.id}
+                    onPay={() => setPaying({ member: transfer.to, transfer })}
+                    onSettle={() => setConfirm({ type: 'settle', transfer })}
+                  />
                 ))}
               </ul>
             ) : (
@@ -310,6 +311,7 @@ export function GroupView({ group, onDeleted }: { group: Group; onDeleted: () =>
       {editor?.type === 'editExpense' && <ExpenseFormModal group={group} expense={editor.expense} onClose={() => setEditor(null)} />}
       {editor?.type === 'editGroup' && <GroupFormModal group={group} onClose={() => setEditor(null)} onDeleted={onDeleted} />}
       {editor?.type === 'share' && <ShareGroupModal group={group} onClose={() => setEditor(null)} onLeft={onDeleted} />}
+      {paying && <PayDetailsModal group={group} member={paying.member} transfer={paying.transfer} onClose={() => setPaying(null)} />}
 
       {confirm?.type === 'deleteExpense' && (
         <ConfirmDialog
@@ -349,5 +351,85 @@ export function GroupView({ group, onDeleted }: { group: Group; onDeleted: () =>
         </ConfirmDialog>
       )}
     </>
+  );
+}
+
+/**
+ * One suggested payment in "Settle up", with where to send it: the payee's
+ * preferred account (tap for all of them), a prompt to add yours if you're the one
+ * being paid, or a note that they haven't added any.
+ */
+function SettleRow({
+  group,
+  transfer,
+  isMe,
+  myUserId,
+  onPay,
+  onSettle,
+}: {
+  group: Group;
+  transfer: Transfer;
+  isMe: (member: string) => boolean;
+  myUserId: string;
+  onPay: () => void;
+  onSettle: () => void;
+}) {
+  const { person, methods } = payeeOf(group, transfer.to);
+  const preferred = methods[0];
+  const PayIcon = preferred ? paymentIcon(preferred.type) : Landmark;
+  const payeeIsMe = person?.userId === myUserId;
+  return (
+    <li className="rounded-xl border border-brass/35 bg-brass-soft/70 p-3 reveal">
+      <div className="flex items-center gap-3 pl-0.5">
+        <div className="min-w-0 flex-1">
+          <p className="flex flex-wrap items-center gap-x-1.5 text-sm">
+            <span className="font-semibold">{transfer.from}</span>
+            {isMe(transfer.from) && <Pill tone="neutral" className="shrink-0">You</Pill>}
+            <ArrowRight size={14} className="text-brass-ink" aria-hidden />
+            <span className="sr-only">pays</span>
+            <span className="font-semibold">{transfer.to}</span>
+            {isMe(transfer.to) && <Pill tone="neutral" className="shrink-0">You</Pill>}
+          </p>
+          <p className="mt-0.5 font-bold tabular-nums text-ink">{formatMoney(transfer.amount)}</p>
+        </div>
+        <Button size="sm" icon={Check} aria-label={`Settle: ${transfer.from} pays ${transfer.to} ${formatMoney(transfer.amount)}`} onClick={onSettle}>
+          Settle
+        </Button>
+      </div>
+      {preferred ? (
+        <button
+          type="button"
+          onClick={onPay}
+          aria-label={`How to pay ${transfer.to}: ${preferred.provider}${methods.length > 1 ? ` and ${methods.length - 1} more` : ''}`}
+          className="mt-2.5 flex w-full items-center gap-3 rounded-lg border border-brass/30 bg-paper/85 px-3 py-2 text-left transition-colors hover:border-brass hover:bg-paper focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brass"
+        >
+          <PayIcon size={18} className="shrink-0 text-brass-ink" aria-hidden />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[0.85rem] font-semibold text-ink">{preferred.provider}</span>
+            <span className="block truncate text-[0.8rem] text-ink-muted">
+              <span className="font-mono">{maskedNumber(preferred.accountNumber)}</span>
+              {methods.length > 1 && ` · +${methods.length - 1} more`}
+            </span>
+          </span>
+          <span className="flex shrink-0 items-center text-[0.8rem] font-bold text-brass-ink">
+            {/* On the narrowest phones the arrow alone, so the bank and number stay readable. */}
+            <span className="max-[379px]:hidden">How to pay</span>
+            <ChevronRight size={15} aria-hidden />
+          </span>
+        </button>
+      ) : payeeIsMe ? (
+        <a
+          href={href({ name: 'profile' })}
+          className="mt-2.5 flex items-center gap-2 rounded-lg border border-dashed border-brass/60 bg-paper/60 px-3 py-2 text-[0.85rem] font-semibold text-brass-ink transition-colors hover:border-brass hover:bg-paper focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brass"
+        >
+          <Plus size={15} className="shrink-0" aria-hidden />
+          <span className="min-w-0">Add your bank details so {transfer.from} knows where to pay you</span>
+        </a>
+      ) : (
+        <p className="mt-2 pl-0.5 text-[0.8rem] text-ink-muted">
+          {person ? `${transfer.to} hasn’t added payment details yet` : `No payment details: ${transfer.to} isn’t on KhataYaarana`}
+        </p>
+      )}
+    </li>
   );
 }

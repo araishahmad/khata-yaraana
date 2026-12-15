@@ -5,6 +5,7 @@ import { PageBody, PageHero } from '../components/PageHero';
 import { Button } from '../components/Button';
 import { Avatar, Card } from '../components/Display';
 import { Field, FormError, TextInput, errorProps } from '../components/Form';
+import { PaymentDetailsSection } from '../components/PaymentDetails';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -58,7 +59,7 @@ export function ProfileView() {
       <PageHero
         eyebrow="Account"
         title="Profile settings"
-        subtitle="Manage your account details and password."
+        subtitle="Manage your account, payment details and password."
       />
 
       <PageBody narrow>
@@ -133,6 +134,8 @@ export function ProfileView() {
             </div>
           </form>
         </Card>
+
+        <PaymentDetailsSection />
 
         <Card className="mt-6 flex flex-col gap-4 p-6 reveal sm:flex-row sm:items-center sm:justify-between sm:p-8">
           <div>

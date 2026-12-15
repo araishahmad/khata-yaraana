@@ -25,10 +25,12 @@ async function findOwnedGroup(groupId, userId) {
   return group;
 }
 
+// Names and payment details of the owner and the people who joined: group mates see
+// each other's payment details next to "Settle up" (see serializeGroup).
 const withPeople = (target) =>
   target.populate([
-    { path: 'createdBy', select: 'name' },
-    { path: 'participants.user', select: 'name' },
+    { path: 'createdBy', select: 'name paymentMethods' },
+    { path: 'participants.user', select: 'name paymentMethods' },
   ]);
 
 // --- Invite codes -------------------------------------------------------------

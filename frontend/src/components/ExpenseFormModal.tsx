@@ -205,10 +205,10 @@ export function ExpenseFormModal({ group, expense, onClose }: ExpenseFormModalPr
             />
             {(
               [
-                { value: 'equal', label: 'Equally', icon: Equal },
-                { value: 'custom', label: 'Custom amounts', icon: SlidersHorizontal },
+                { value: 'equal', label: 'Equally', extra: '', icon: Equal },
+                { value: 'custom', label: 'Custom', extra: ' amounts', icon: SlidersHorizontal },
               ] as const
-            ).map(({ value, label, icon: Icon }) => {
+            ).map(({ value, label, extra, icon: Icon }) => {
               const active = splitMethod === value;
               return (
                 <label
@@ -227,8 +227,12 @@ export function ExpenseFormModal({ group, expense, onClose }: ExpenseFormModalPr
                     onChange={() => chooseSplit(value)}
                     className="sr-only"
                   />
-                  <Icon size={16} aria-hidden />
-                  {label}
+                  <Icon size={16} aria-hidden className="shrink-0" />
+                  <span className="whitespace-nowrap">
+                    {label}
+                    {/* "Custom amounts" doesn't fit one line on the narrowest phones. */}
+                    {extra && <span className="max-[379px]:hidden">{extra}</span>}
+                  </span>
                 </label>
               );
             })}
@@ -277,7 +281,7 @@ export function ExpenseFormModal({ group, expense, onClose }: ExpenseFormModalPr
                     >
                       {checked && <Check size={13} strokeWidth={3} className="animate-check" />}
                     </span>
-                    <Avatar name={member} size="sm" tone={checked ? 'forest' : 'muted'} />
+                    <Avatar name={member} size="sm" tone={checked ? 'forest' : 'muted'} className="max-[379px]:hidden" />
                     <span className={cx('truncate font-semibold transition-colors duration-200', checked ? 'text-ink' : 'text-ink-muted')}>
                       {member}
                     </span>
@@ -296,7 +300,7 @@ export function ExpenseFormModal({ group, expense, onClose }: ExpenseFormModalPr
                       value={shares[member] ?? ''}
                       onValueChange={(value) => setShares((current) => ({ ...current, [member]: value }))}
                       placeholder="0.00"
-                      className="w-32 shrink-0 animate-fade-in"
+                      className="w-28 shrink-0 animate-fade-in sm:w-32"
                     />
                   )}
                 </li>
@@ -309,7 +313,7 @@ export function ExpenseFormModal({ group, expense, onClose }: ExpenseFormModalPr
               id={`${ids.split}-summary`}
               aria-live="polite"
               className={cx(
-                'mt-3 flex items-center justify-between gap-3 rounded-lg px-4 py-3 text-sm font-semibold tabular-nums transition-colors duration-300 animate-fade-in',
+                'mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg px-4 py-3 text-sm font-semibold tabular-nums transition-colors duration-300 animate-fade-in',
                 remainingCents === 0 ? 'bg-positive-soft text-positive' : remainingCents > 0 ? 'bg-brass-soft text-brass-ink' : 'bg-danger-soft text-danger'
               )}
             >

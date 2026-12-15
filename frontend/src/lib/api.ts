@@ -1,4 +1,4 @@
-import type { Expense, ExpenseInput, Group, GroupInput, InvitePreview, JoinChoice, ProfileInput, Settlement, Transfer, User } from './types';
+import type { Expense, ExpenseInput, Group, GroupInput, InvitePreview, JoinChoice, PaymentMethodInput, ProfileInput, Settlement, Transfer, User } from './types';
 
 const BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? '/api').replace(/\/$/, '');
 const TOKEN_KEY = 'khatayaarana.token';
@@ -61,6 +61,9 @@ export const api = {
     request<{ message: string }>('/auth/reset-password', 'POST', input),
   me: () => request<{ user: User }>('/auth/me').then((r) => r.user),
   updateProfile: (input: ProfileInput) => request<{ user: User }>('/auth/me', 'PUT', input).then((r) => r.user),
+  /** Replaces your payment methods with this list, in this order (the first is preferred). */
+  updatePaymentMethods: (paymentMethods: PaymentMethodInput[]) =>
+    request<{ user: User }>('/auth/me/payment-methods', 'PUT', { paymentMethods }).then((r) => r.user),
 
   listGroups: () => request<{ groups: Group[] }>('/groups').then((r) => r.groups),
   createGroup: (input: GroupInput) => request<{ group: Group }>('/groups', 'POST', input).then((r) => r.group),

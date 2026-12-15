@@ -3,8 +3,23 @@
 const id = (value) => (value == null ? null : String(value));
 const dateOnly = (value) => (value instanceof Date && !Number.isNaN(value.getTime()) ? value.toISOString().slice(0, 10) : null);
 
+const serializePaymentMethods = (methods) =>
+  (methods ?? []).map((m) => ({
+    id: id(m._id),
+    type: m.type,
+    provider: m.provider,
+    accountTitle: m.accountTitle,
+    accountNumber: m.accountNumber,
+  }));
+
 function serializeUser(user) {
-  return { id: id(user._id), name: user.name, email: user.email, phone: user.phone || '' };
+  return {
+    id: id(user._id),
+    name: user.name,
+    email: user.email,
+    phone: user.phone || '',
+    paymentMethods: serializePaymentMethods(user.paymentMethods),
+  };
 }
 
 /**
@@ -26,7 +41,9 @@ function ownerMemberOf(members, ownerName) {
 
 /**
  * Group as seen by `viewerId`. Expects createdBy and participants.user to be
- * populated with names (see withPeople in lib/access.js).
+ * populated with names and payment methods (see withPeople in lib/access.js).
+ * Only ever sent to the group's owner and the people who joined it, so payment
+ * details reach exactly the people someone shares a group with.
  */
 function serializeGroup(group, viewerId) {
   const owner = group.createdBy && typeof group.createdBy === 'object' && 'name' in group.createdBy ? group.createdBy : null;
@@ -39,6 +56,7 @@ function serializeGroup(group, viewerId) {
     member: p.member,
     role: 'member',
     joinedAt: p.joinedAt,
+    paymentMethods: serializePaymentMethods(p.user?.paymentMethods),
   }));
   const role = ownerId === viewer ? 'owner' : 'member';
 
@@ -51,7 +69,17 @@ function serializeGroup(group, viewerId) {
     role,
     inviteCode: group.inviteCode ?? null,
     owner: { id: ownerId, name: owner?.name ?? '' },
-    people: [{ userId: ownerId, name: owner?.name ?? '', member: ownerMember, role: 'owner', joinedAt: group.createdAt }, ...participants],
+    people: [
+      {
+        userId: ownerId,
+        name: owner?.name ?? '',
+        member: ownerMember,
+        role: 'owner',
+        joinedAt: group.createdAt,
+        paymentMethods: serializePaymentMethods(owner?.paymentMethods),
+      },
+      ...participants,
+    ],
     myMember: role === 'owner' ? ownerMember : participants.find((p) => p.userId === viewer)?.member ?? null,
   };
 }

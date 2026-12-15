@@ -7,7 +7,7 @@ const authMiddleware = require('../middleware/auth');
 const { HttpError } = require('../middleware/errors');
 const { jwtSecret, jwtAlgorithm, jwtExpiresIn, isProduction } = require('../config/env');
 const { serializeUser } = require('../lib/serialize');
-const { LIMITS, requireString, parseEmail, parsePassword } = require('../lib/validate');
+const { LIMITS, requireString, parseEmail, parsePassword, parsePaymentMethods } = require('../lib/validate');
 const mailer = require('../lib/mailer');
 const { generateOtp, hashOtp, otpMatches } = require('../lib/otp');
 
@@ -114,6 +114,18 @@ router.put('/me', authMiddleware, async (req, res) => {
     user.password = await bcrypt.hash(newPassword, 10);
   }
 
+  await user.save();
+  res.json({ success: true, user: serializeUser(user) });
+});
+
+// PUT /api/auth/me/payment-methods  { paymentMethods: [...] }
+// Replaces your bank accounts and wallets with this list, in this order (the first is
+// your preferred one). The people you share a group with see them next to "Settle up".
+router.put('/me/payment-methods', authMiddleware, async (req, res) => {
+  const paymentMethods = parsePaymentMethods(req.body.paymentMethods);
+  const user = await User.findById(req.userId);
+  if (!user) throw new HttpError(401, 'Your account no longer exists. Please sign in again.');
+  user.paymentMethods = paymentMethods;
   await user.save();
   res.json({ success: true, user: serializeUser(user) });
 });

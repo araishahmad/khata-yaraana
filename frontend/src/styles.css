@@ -284,6 +284,9 @@
   body {
     min-height: 100dvh;
     overflow-anchor: none;
+    /* Nothing may make the page wider than the screen: on phones that lets the
+       whole page be dragged sideways. (clip, unlike hidden, adds no scroll box.) */
+    overflow-x: clip;
     background-color: var(--color-ivory);
     color: var(--color-ink);
     font-family: var(--font-sans);
@@ -299,6 +302,27 @@
   ::placeholder {
     color: var(--color-ink-faint);
     opacity: 1;
+  }
+
+  /* A fieldset is never narrower than its widest content by default, so a row of
+     form controls could push a form (and the dialog around it) past the screen. */
+  fieldset {
+    min-inline-size: 0;
+  }
+
+  /* iPhone and iPad Safari draw date fields their own way: centred text, a minimum
+     width that ignores the layout, and a different height from the other fields. */
+  @supports (-webkit-touch-callout: none) {
+    input[type='date'] {
+      display: block;
+      -webkit-appearance: none;
+      appearance: none;
+      min-width: 0;
+    }
+    input[type='date']::-webkit-date-and-time-value {
+      margin: 0;
+      text-align: left;
+    }
   }
 
   button,

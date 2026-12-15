@@ -12,12 +12,27 @@ const CATEGORIES = [
   'Other',
 ];
 
+// Where someone can be paid: a bank account (number or IBAN) or a mobile wallet
+// (JazzCash, Easypaisa, ...). Shown to the people they share a group with, so those
+// who owe them know where to send the money. Validated in lib/validate.js.
+const paymentMethodSchema = new mongoose.Schema({
+  type: { type: String, enum: ['bank', 'wallet'], required: true },
+  // Bank name, or the wallet's name.
+  provider: { type: String, required: true, trim: true },
+  // Name the account is registered in.
+  accountTitle: { type: String, required: true, trim: true },
+  // Account number or IBAN (no spaces), or the wallet's mobile number (03XXXXXXXXX).
+  accountNumber: { type: String, required: true, trim: true },
+});
+
 const userSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     password: { type: String, required: true },
     phone: { type: String, trim: true, default: '' },
+    // In the owner's order; the first one is their preferred way to be paid.
+    paymentMethods: { type: [paymentMethodSchema], default: [] },
   },
   { timestamps: true }
 );
