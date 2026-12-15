@@ -20,26 +20,19 @@ export function SplashScreen() {
   );
 }
 
-/** Placeholder shown in-page while a lazily loaded screen is fetched. */
-export function PageSkeleton() {
+/** Placeholder shown below the page header while a lazily loaded screen is fetched. */
+export function PageBodySkeleton() {
   return (
-    <div aria-busy="true" aria-label="Loading">
-      <div className="relative isolate h-64 bg-forest">
-        <HeroBackdrop />
-        <div className="mx-auto max-w-6xl px-5 pt-28 sm:px-8">
-          <div className="h-3 w-24 rounded-full bg-paper/15" />
-          <div className="mt-4 h-10 w-72 max-w-full rounded-lg bg-paper/10" />
-        </div>
-      </div>
-      <PageBody>
+    <PageBody>
+      <div aria-busy="true" aria-label="Loading">
         <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4">
           {[0, 1, 2, 3].map((i) => (
             <div key={i} className="h-32 rounded-2xl skeleton" />
           ))}
         </div>
         <div className="mt-6 h-80 rounded-2xl skeleton lg:mt-8" />
-      </PageBody>
-    </div>
+      </div>
+    </PageBody>
   );
 }
 

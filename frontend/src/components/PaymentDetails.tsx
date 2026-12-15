@@ -215,39 +215,31 @@ export function PaymentDetailsSection() {
         to send the money. Only people in your groups can see them.
       </p>
 
-      {methods.length > 0 ? (
-        <ul className="mt-6 space-y-3">
-          {methods.map((method, index) => (
-            <PaymentMethodCard
-              key={method.id}
-              method={method}
-              preferred={index === 0 && methods.length > 1}
-              copyable={false}
-              action={
-                <IconButton
-                  label={`Edit ${method.provider}`}
-                  icon={Pencil}
-                  onClick={() => setEditor({ method, type: method.type })}
-                  className="-mr-1.5 -mt-1"
-                />
-              }
-              footer={
-                index > 0 && (
-                  <Button variant="ghost" size="sm" icon={Star} className="-mb-1 -ml-2 mt-2" onClick={() => makePreferred(method)}>
-                    Make preferred
-                  </Button>
-                )
-              }
-            />
-          ))}
-        </ul>
-      ) : (
-        <div className="mt-6 rounded-2xl border border-dashed border-line-strong">
-          <EmptyState compact icon={Landmark} title="No payment details yet">
-            Add your bank account or JazzCash / Easypaisa number so friends know where to pay you.
-          </EmptyState>
-        </div>
-      )}
+      <ul className="mt-6 space-y-3">
+        {methods.map((method, index) => (
+          <PaymentMethodCard
+            key={method.id}
+            method={method}
+            preferred={index === 0 && methods.length > 1}
+            copyable={false}
+            action={
+              <IconButton
+                label={`Edit ${method.provider}`}
+                icon={Pencil}
+                onClick={() => setEditor({ method, type: method.type })}
+                className="-mr-1.5 -mt-1"
+              />
+            }
+            footer={
+              index > 0 && (
+                <Button variant="ghost" size="sm" icon={Star} className="-mb-1 -ml-2 mt-2" onClick={() => makePreferred(method)}>
+                  Make preferred
+                </Button>
+              )
+            }
+          />
+        ))}
+      </ul>
 
       <div className="mt-5 grid grid-cols-1 gap-2.5 min-[420px]:grid-cols-2">
         <Button variant="secondary" icon={Landmark} disabled={full} onClick={() => setEditor({ type: 'bank' })}>

@@ -54,7 +54,7 @@ const REVEAL_MAX_STEPS = 6;
 
 /**
  * Scroll-triggered reveals. Any element with the `reveal` class starts hidden and
- * animates in the first time it scrolls into view. Elements that enter together
+ * animates in the first time it is about to scroll into view. Elements that enter together
  * (a row of cards, the first screen of a page) are staggered in document order,
  * so later items never wait on a long fixed delay. Install once near the root.
  */
@@ -70,10 +70,24 @@ export function useScrollReveal() {
       return () => watcher.disconnect();
     }
 
+    // Already above the screen (Back returned you half-way down, or a very fast
+    // scroll skipped it): it must simply be there when you scroll up to it.
+    const showInstantly = (el: HTMLElement) => {
+      el.style.transition = 'none';
+      revealNow(el);
+      observer.unobserve(el);
+      requestAnimationFrame(() => requestAnimationFrame(() => (el.style.transition = '')));
+    };
+
     const observer = new IntersectionObserver(
       (entries) => {
         const entering = entries
-          .filter((entry) => entry.isIntersecting)
+          .filter((entry) => {
+            if (!entry.isIntersecting) return false;
+            if (entry.boundingClientRect.bottom > 0) return true;
+            showInstantly(entry.target as HTMLElement);
+            return false;
+          })
           .map((entry) => entry.target as HTMLElement)
           .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
         entering.forEach((el, index) => {
@@ -85,9 +99,11 @@ export function useScrollReveal() {
           window.setTimeout(() => (el.style.transitionDelay = ''), delay + 1000);
         });
       },
+      // Starts a little before the element enters the screen, so scrolling doesn't run into
+      // blank space, and everything above the screen counts as seen (the huge top margin).
       // threshold 0 (any pixel past the margin): a percentage threshold would never be
       // reached by elements taller than the screen, such as a very long expense list.
-      { rootMargin: '0px 0px -8% 0px', threshold: 0 }
+      { rootMargin: '1000000px 0px 10% 0px', threshold: 0 }
     );
 
     const observeNew = (root: ParentNode) => {

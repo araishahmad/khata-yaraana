@@ -7,11 +7,12 @@ import { formatDate, formatMoney, formatShortDate, plural } from '../lib/format'
 import { stagger } from '../lib/motion';
 import { href } from '../hooks/useHashRoute';
 import { CATEGORIES, type Group } from '../lib/types';
-import { PageBody, PageHero } from '../components/PageHero';
+import { PageBody } from '../components/PageHero';
 import { ButtonLink } from '../components/Button';
 import { Avatar, Card, CardHeader, EmptyState, StatCard, readableOn } from '../components/Display';
 import { ComparisonChart, DonutChart, TrendChart } from '../components/Charts';
 
+/** Everything below the header, which App renders straight away while this (large) chunk loads. */
 export function AnalyticsView({ group }: { group?: Group }) {
   const { groups, expenses: allExpenses } = useAppData();
 
@@ -78,190 +79,173 @@ export function AnalyticsView({ group }: { group?: Group }) {
   }, [expenses, group, groups]);
 
   return (
-    <>
-      <PageHero
-        eyebrow="Insights"
-        breadcrumbs={
-          group
-            ? [
-                { label: 'Groups', href: href({ name: 'dashboard' }) },
-                { label: group.name, href: href({ name: 'group', groupId: group.id }) },
-                { label: 'Analytics' },
-              ]
-            : undefined
-        }
-        title={group ? `${group.name} analytics` : 'Analytics'}
-        subtitle={group ? `Where the money goes in ${group.name}.` : 'Spending patterns across all of your groups.'}
-      />
-
-      <PageBody>
-        {expenses.length === 0 ? (
-          <Card className="reveal">
-            <EmptyState
-              icon={ChartPie}
-              title="No spending to analyse yet"
-              action={
-                group ? (
-                  <ButtonLink icon={Plus} href={href({ name: 'group', groupId: group.id })}>
-                    Add an expense
-                  </ButtonLink>
-                ) : (
-                  <ButtonLink href={href({ name: 'dashboard' })}>Go to your groups</ButtonLink>
-                )
-              }
-            >
-              Charts and insights appear here once expenses are recorded.
-            </EmptyState>
-          </Card>
-        ) : (
-          <>
-            <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4">
-              {[
-                { icon: Wallet, label: 'Total spent', value: stats.total, format: formatMoney },
-                { icon: Receipt, label: 'Expenses', value: expenses.length, format: (n: number) => String(Math.round(n)) },
-                {
-                  icon: Activity,
-                  label: 'Daily average',
-                  value: stats.dailyAverage,
-                  format: formatMoney,
-                  hint: `Over ${plural(stats.activeDays, 'active day')}`,
-                },
-                { icon: Sigma, label: 'Average expense', value: stats.averageExpense, format: formatMoney },
-              ].map((stat) => (
-                <div key={stat.label} className="reveal">
-                  <StatCard {...stat} />
-                </div>
-              ))}
-            </div>
-
-            <Card className="mt-6 p-5 reveal sm:p-6 lg:mt-8">
-              <CardHeader title="Spending by category" icon={ChartPie} />
-              <div className="grid grid-cols-1 items-center gap-8 md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
-                <DonutChart data={stats.byCategory} total={stats.total} />
-                <ul className="space-y-4">
-                  {stats.byCategory.map((category, index) => {
-                    const Icon = CATEGORY_ICONS[category.name];
-                    const percent = stats.total ? (category.value / stats.total) * 100 : 0;
-                    return (
-                      <li key={category.name}>
-                        <div className="flex items-center gap-3">
-                          <span
-                            className="flex size-9 shrink-0 items-center justify-center rounded-lg shadow-[inset_0_-2px_0_rgb(0_0_0/0.12)]"
-                            style={{ background: category.color, color: readableOn(category.color) }}
-                          >
-                            <Icon size={16} aria-hidden />
-                          </span>
-                          <span className="min-w-0 flex-1 truncate font-semibold">{category.name}</span>
-                          <span className="shrink-0 whitespace-nowrap font-bold tabular-nums">{formatMoney(category.value)}</span>
-                          <span className="w-11 shrink-0 text-right text-sm font-semibold tabular-nums text-ink-muted">{percent.toFixed(0)}%</span>
-                        </div>
-                        <div className="ml-12 mt-2 h-2 overflow-hidden rounded-full bg-[#ebe8df]" aria-hidden>
-                          <div
-                            className="h-full rounded-full grow-on-reveal"
-                            style={{ ...stagger(index), width: `${percent}%`, background: category.color }}
-                          />
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            </Card>
-
-            <Card className="mt-6 p-5 reveal sm:p-6">
-              <CardHeader title="Spending over time" icon={TrendingUp} />
-              <TrendChart data={stats.byDay} />
-            </Card>
-
-            {group ? (
-              <Card className="mt-6 p-5 reveal sm:p-6">
-                <CardHeader title="Paid vs. fair share" icon={Users} />
-                <p className="-mt-2 mb-4 text-[0.95rem] text-ink-muted">
-                  What each member paid compared with their share of the expenses.
-                </p>
-                <ComparisonChart
-                  data={stats.members}
-                  xKey="name"
-                  bars={[
-                    { key: 'paid', name: 'Paid', color: '#16352f' },
-                    { key: 'share', name: 'Fair share', color: '#c3975a' },
-                  ]}
-                />
-              </Card>
-            ) : (
-              stats.byGroup.length > 0 && (
-                <Card className="mt-6 p-5 reveal sm:p-6">
-                  <CardHeader title="Spending by group" icon={Users} />
-                  <ComparisonChart data={stats.byGroup} xKey="name" bars={[{ key: 'amount', name: 'Spent', color: '#16352f' }]} />
-                </Card>
+    <PageBody>
+      {expenses.length === 0 ? (
+        <Card className="reveal">
+          <EmptyState
+            icon={ChartPie}
+            title="No spending to analyse yet"
+            action={
+              group ? (
+                <ButtonLink icon={Plus} href={href({ name: 'group', groupId: group.id })}>
+                  Add an expense
+                </ButtonLink>
+              ) : (
+                <ButtonLink href={href({ name: 'dashboard' })}>Go to your groups</ButtonLink>
               )
-            )}
+            }
+          >
+            Charts and insights appear here once expenses are recorded.
+          </EmptyState>
+        </Card>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4">
+            {[
+              { icon: Wallet, label: 'Total spent', value: stats.total, format: formatMoney },
+              { icon: Receipt, label: 'Expenses', value: expenses.length, format: (n: number) => String(Math.round(n)) },
+              {
+                icon: Activity,
+                label: 'Daily average',
+                value: stats.dailyAverage,
+                format: formatMoney,
+                hint: `Over ${plural(stats.activeDays, 'active day')}`,
+              },
+              { icon: Sigma, label: 'Average expense', value: stats.averageExpense, format: formatMoney },
+            ].map((stat) => (
+              <div key={stat.label} className="reveal">
+                <StatCard {...stat} />
+              </div>
+            ))}
+          </div>
 
-            <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
-              <Card className="p-5 reveal sm:p-6">
-                <CardHeader title="Recent expenses" icon={CalendarDays} />
-                <ul className="divide-y divide-line">
-                  {stats.recent.map((expense) => (
-                    <li key={expense.id} className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
-                      <div className="min-w-0">
-                        <p className="truncate font-semibold">{expense.title}</p>
-                        <p className="truncate text-sm text-ink-muted">
-                          {expense.paidBy} · {formatDate(expense.date)}
-                          {!group && <> · {groupName.get(expense.groupId)}</>}
-                        </p>
+          <Card className="mt-6 p-5 reveal sm:p-6 lg:mt-8">
+            <CardHeader title="Spending by category" icon={ChartPie} />
+            <div className="grid grid-cols-1 items-center gap-8 md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+              <DonutChart data={stats.byCategory} total={stats.total} />
+              <ul className="space-y-4">
+                {stats.byCategory.map((category, index) => {
+                  const Icon = CATEGORY_ICONS[category.name];
+                  const percent = stats.total ? (category.value / stats.total) * 100 : 0;
+                  return (
+                    <li key={category.name}>
+                      <div className="flex items-center gap-3">
+                        <span
+                          className="flex size-9 shrink-0 items-center justify-center rounded-lg shadow-[inset_0_-2px_0_rgb(0_0_0/0.12)]"
+                          style={{ background: category.color, color: readableOn(category.color) }}
+                        >
+                          <Icon size={16} aria-hidden />
+                        </span>
+                        <span className="min-w-0 flex-1 truncate font-semibold">{category.name}</span>
+                        <span className="shrink-0 whitespace-nowrap font-bold tabular-nums">{formatMoney(category.value)}</span>
+                        <span className="w-11 shrink-0 text-right text-sm font-semibold tabular-nums text-ink-muted">{percent.toFixed(0)}%</span>
                       </div>
-                      <span className="shrink-0 font-bold tabular-nums">{formatMoney(expense.amount)}</span>
+                      <div className="ml-12 mt-2 h-2 overflow-hidden rounded-full bg-[#ebe8df]" aria-hidden>
+                        <div
+                          className="h-full rounded-full grow-on-reveal"
+                          style={{ ...stagger(index), width: `${percent}%`, background: category.color }}
+                        />
+                      </div>
                     </li>
-                  ))}
-                </ul>
-              </Card>
-
-              <Card className="p-5 reveal sm:p-6">
-                <CardHeader title="Highlights" icon={Trophy} />
-                <dl className="space-y-3">
-                  {stats.topContributor && (
-                    <Highlight label="Top contributor">
-                      <span className="flex items-center gap-2.5">
-                        <Avatar name={stats.topContributor.name} size="sm" />
-                        <span className="truncate font-semibold">{stats.topContributor.name}</span>
-                        <Crown size={15} className="shrink-0 text-brass" aria-hidden />
-                      </span>
-                      <span className="font-bold tabular-nums">{formatMoney(stats.topContributor.paid)}</span>
-                    </Highlight>
-                  )}
-                  {stats.largest && (
-                    <Highlight label="Largest expense">
-                      <span className="min-w-0">
-                        <span className="block truncate font-semibold">{stats.largest.title}</span>
-                        <span className="block text-[0.8rem] text-ink-muted">{stats.largest.category}</span>
-                      </span>
-                      <span className="font-bold tabular-nums">{formatMoney(stats.largest.amount)}</span>
-                    </Highlight>
-                  )}
-                  <Highlight label="Active days">
-                    <span className="text-ink-muted">Days with spending</span>
-                    <span className="font-bold tabular-nums">{stats.activeDays}</span>
-                  </Highlight>
-                  {group ? (
-                    <Highlight label="Per member">
-                      <span className="text-ink-muted">Average spend per person</span>
-                      <span className="font-bold tabular-nums">{formatMoney(stats.total / group.members.length)}</span>
-                    </Highlight>
-                  ) : (
-                    <Highlight label="Groups">
-                      <span className="text-ink-muted">Groups with spending</span>
-                      <span className="font-bold tabular-nums">
-                        {stats.byGroup.length} of {groups.length}
-                      </span>
-                    </Highlight>
-                  )}
-                </dl>
-              </Card>
+                  );
+                })}
+              </ul>
             </div>
-          </>
-        )}
-      </PageBody>
-    </>
+          </Card>
+
+          <Card className="mt-6 p-5 reveal sm:p-6">
+            <CardHeader title="Spending over time" icon={TrendingUp} />
+            <TrendChart data={stats.byDay} />
+          </Card>
+
+          {group ? (
+            <Card className="mt-6 p-5 reveal sm:p-6">
+              <CardHeader title="Paid vs. fair share" icon={Users} />
+              <p className="-mt-2 mb-4 text-[0.95rem] text-ink-muted">
+                What each member paid compared with their share of the expenses.
+              </p>
+              <ComparisonChart
+                data={stats.members}
+                xKey="name"
+                bars={[
+                  { key: 'paid', name: 'Paid', color: '#16352f' },
+                  { key: 'share', name: 'Fair share', color: '#c3975a' },
+                ]}
+              />
+            </Card>
+          ) : (
+            stats.byGroup.length > 0 && (
+              <Card className="mt-6 p-5 reveal sm:p-6">
+                <CardHeader title="Spending by group" icon={Users} />
+                <ComparisonChart data={stats.byGroup} xKey="name" bars={[{ key: 'amount', name: 'Spent', color: '#16352f' }]} />
+              </Card>
+            )
+          )}
+
+          <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <Card className="p-5 reveal sm:p-6">
+              <CardHeader title="Recent expenses" icon={CalendarDays} />
+              <ul className="divide-y divide-line">
+                {stats.recent.map((expense) => (
+                  <li key={expense.id} className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold">{expense.title}</p>
+                      <p className="truncate text-sm text-ink-muted">
+                        {expense.paidBy} · {formatDate(expense.date)}
+                        {!group && <> · {groupName.get(expense.groupId)}</>}
+                      </p>
+                    </div>
+                    <span className="shrink-0 font-bold tabular-nums">{formatMoney(expense.amount)}</span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+
+            <Card className="p-5 reveal sm:p-6">
+              <CardHeader title="Highlights" icon={Trophy} />
+              <dl className="space-y-3">
+                {stats.topContributor && (
+                  <Highlight label="Top contributor">
+                    <span className="flex items-center gap-2.5">
+                      <Avatar name={stats.topContributor.name} size="sm" />
+                      <span className="truncate font-semibold">{stats.topContributor.name}</span>
+                      <Crown size={15} className="shrink-0 text-brass" aria-hidden />
+                    </span>
+                    <span className="font-bold tabular-nums">{formatMoney(stats.topContributor.paid)}</span>
+                  </Highlight>
+                )}
+                {stats.largest && (
+                  <Highlight label="Largest expense">
+                    <span className="min-w-0">
+                      <span className="block truncate font-semibold">{stats.largest.title}</span>
+                      <span className="block text-[0.8rem] text-ink-muted">{stats.largest.category}</span>
+                    </span>
+                    <span className="font-bold tabular-nums">{formatMoney(stats.largest.amount)}</span>
+                  </Highlight>
+                )}
+                <Highlight label="Active days">
+                  <span className="text-ink-muted">Days with spending</span>
+                  <span className="font-bold tabular-nums">{stats.activeDays}</span>
+                </Highlight>
+                {group ? (
+                  <Highlight label="Per member">
+                    <span className="text-ink-muted">Average spend per person</span>
+                    <span className="font-bold tabular-nums">{formatMoney(stats.total / group.members.length)}</span>
+                  </Highlight>
+                ) : (
+                  <Highlight label="Groups">
+                    <span className="text-ink-muted">Groups with spending</span>
+                    <span className="font-bold tabular-nums">
+                      {stats.byGroup.length} of {groups.length}
+                    </span>
+                  </Highlight>
+                )}
+              </dl>
+            </Card>
+          </div>
+        </>
+      )}
+    </PageBody>
   );
 }
 

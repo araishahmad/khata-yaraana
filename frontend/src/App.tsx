@@ -1,7 +1,7 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError, onUnauthorized, tokenStore } from './lib/api';
 import { AppDataProvider, loadAll, useAppData, type LoadedData } from './lib/store';
-import { RouteContext, takePendingRestore, useHashRoute, type Route } from './hooks/useHashRoute';
+import { RouteContext, href, takePendingRestore, useHashRoute, type Route } from './hooks/useHashRoute';
 import { TabBar } from './components/TabBar';
 import { useScrollReveal } from './lib/motion';
 import { ToastProvider, useToast } from './components/Toast';
@@ -10,9 +10,11 @@ import { DashboardView } from './views/DashboardView';
 import { GroupView } from './views/GroupView';
 import { ProfileView } from './views/ProfileView';
 import { JoinView } from './views/JoinView';
+import { PaymentSetupView } from './views/PaymentSetupView';
+import { PageHero } from './components/PageHero';
 import { api } from './lib/api';
 import type { InvitePreview } from './lib/types';
-import { ConnectionErrorScreen, NotFoundView, PageSkeleton, SplashScreen } from './views/StatusScreens';
+import { ConnectionErrorScreen, NotFoundView, PageBodySkeleton, SplashScreen } from './views/StatusScreens';
 
 // Charts (Recharts) are the bulk of the bundle, so they live in their own chunk.
 // It is fetched quietly once the user is signed in, so opening Analytics is instant.
@@ -145,11 +147,21 @@ function SessionRoot() {
 }
 
 function Screen({ route, navigate, visit }: { route: Route; navigate: Navigate; visit: number }) {
+  // Everyone needs somewhere to be paid: until there is at least one account or wallet,
+  // this step stands in for the whole app (new and existing accounts alike). The address
+  // is left alone, so an invite link or a bookmarked group opens right after it.
+  const needsPaymentDetails = useAppData().user.paymentMethods.length === 0;
+  useLayoutEffect(() => {
+    if (!needsPaymentDetails) window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  }, [needsPaymentDetails]);
+
   // Back/Forward: put the page back where it was, once it has rendered.
   useLayoutEffect(() => {
     const restore = takePendingRestore();
     if (restore !== null) window.scrollTo({ top: restore, behavior: 'instant' as ScrollBehavior });
   }, [visit]);
+
+  if (needsPaymentDetails) return <PaymentSetupView />;
 
   return (
     <RouteContext.Provider value={route}>
@@ -203,9 +215,26 @@ function Page({ route, navigate }: { route: Route; navigate: Navigate }) {
       return <GroupView key={group!.id} group={group!} onDeleted={() => navigate({ name: 'dashboard' }, { replace: true })} />;
     case 'analytics':
       return (
-        <Suspense fallback={<PageSkeleton />}>
-          <AnalyticsView key={group?.id ?? 'all'} group={group} />
-        </Suspense>
+        // The header is outside the Suspense, so it never swaps or moves while the charts load.
+        <Fragment key={group?.id ?? 'all'}>
+          <PageHero
+            eyebrow="Insights"
+            breadcrumbs={
+              group
+                ? [
+                    { label: 'Groups', href: href({ name: 'dashboard' }) },
+                    { label: group.name, href: href({ name: 'group', groupId: group.id }) },
+                    { label: 'Analytics' },
+                  ]
+                : undefined
+            }
+            title={group ? `${group.name} analytics` : 'Analytics'}
+            subtitle={group ? `Where the money goes in ${group.name}.` : 'Spending patterns across all of your groups.'}
+          />
+          <Suspense fallback={<PageBodySkeleton />}>
+            <AnalyticsView group={group} />
+          </Suspense>
+        </Fragment>
       );
     case 'join':
       return <JoinView key={route.code} code={route.code} navigate={navigate} />;

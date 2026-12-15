@@ -1,9 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { ChevronDown, ChevronRight, LogOut, UserRound, type LucideIcon } from 'lucide-react';
 import { useAppData } from '../lib/store';
 import { cx } from '../lib/format';
-import { prefersReducedMotion, stagger, usePresence } from '../lib/motion';
-import { href, peekPendingRestore, sectionOf, useCurrentRoute } from '../hooks/useHashRoute';
+import { stagger, usePresence } from '../lib/motion';
+import { href, sectionOf, useCurrentRoute } from '../hooks/useHashRoute';
 import { SECTIONS, onSectionClick } from './TabBar';
 import { BrandMark } from './Brand';
 import { Avatar } from './Display';
@@ -58,40 +58,70 @@ export function HeroBackdrop() {
 }
 
 /**
- * The header is shown only at the very top of the page. The slightest scroll
- * down folds it away and the navbar takes over (frosted bar, page title and the
- * same actions); it comes back only once the page is scrolled to the top again.
+ * The header is ordinary page content: it scrolls away and comes back exactly with
+ * your finger, and nothing on the page ever changes size or position because of it.
+ * The fixed navbar only fades things in and out: its background once you leave the
+ * top, then the page title and the actions as each one goes out of sight under it.
  */
-const COLLAPSE_AFTER_PX = 4;
+const FADE_MS = 320;
+const FADE_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
-// One timing for every moving part of the bar and header, so they move as one.
-const FOLD_MS = 560;
-const FOLD_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+interface HeaderState {
+  /** Away from the very top of the page. */
+  scrolled: boolean;
+  /** These parts of the header are completely behind the navbar (or past it). */
+  titleGone: boolean;
+  actionsGone: boolean;
+  headerGone: boolean;
+}
 
-function useHeaderCollapsed() {
-  const [collapsed, setCollapsed] = useState(() => (peekPendingRestore() ?? window.scrollY) > COLLAPSE_AFTER_PX);
+const AT_TOP: HeaderState = { scrolled: false, titleGone: false, actionsGone: false, headerGone: false };
 
+function useHeaderState(refs: {
+  nav: RefObject<HTMLElement>;
+  header: RefObject<HTMLElement>;
+  title: RefObject<HTMLElement>;
+  actions: RefObject<HTMLElement>;
+}) {
+  const { nav, header, title, actions } = refs;
+  const [state, setState] = useState(AT_TOP);
+
+  // A passive effect, so on Back/Forward it runs after the scroll position is restored.
   useEffect(() => {
     let frame = 0;
     const update = () => {
       frame = 0;
-      const y = window.scrollY;
-      // Collapse past a few pixels; expand only when truly back at the top (< 1px,
-      // which also covers iOS rubber-band overscroll where scrollY goes negative).
-      setCollapsed((previous) => (previous ? y >= 1 : y > COLLAPSE_AFTER_PX));
+      const bar = nav.current?.offsetHeight ?? 0;
+      const gone = (el: HTMLElement | null) => el !== null && el.getBoundingClientRect().bottom <= bar;
+      const next: HeaderState = {
+        scrolled: window.scrollY > 4,
+        titleGone: gone(title.current),
+        actionsGone: gone(actions.current),
+        headerGone: gone(header.current),
+      };
+      setState((s) =>
+        s.scrolled === next.scrolled && s.titleGone === next.titleGone && s.actionsGone === next.actionsGone && s.headerGone === next.headerGone
+          ? s
+          : next
+      );
     };
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(update);
     };
     update();
     window.addEventListener('scroll', schedule, { passive: true });
+    // Fonts loading, rotation or a longer title can move things without a scroll.
+    const observer = new ResizeObserver(schedule);
+    if (header.current) observer.observe(header.current);
+    if (nav.current) observer.observe(nav.current);
     return () => {
       window.removeEventListener('scroll', schedule);
+      observer.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, []);
+  }, [nav, header, title, actions]);
 
-  return collapsed;
+  return state;
 }
 
 function ActionButton({ action, variant, size, className, iconOnly, short = false }: {
@@ -144,9 +174,9 @@ function ActionButton({ action, variant, size, className, iconOnly, short = fals
 /** Shared transition for the navbar's moving parts: transform and opacity only. */
 const fade = (shown: boolean, delayMs = 0) => ({
   transitionProperty: 'opacity, translate, scale',
-  transitionTimingFunction: FOLD_EASE,
-  // In quickly with a gentle stagger; out quickly together.
-  transitionDuration: shown ? `${FOLD_MS}ms` : '220ms',
+  transitionTimingFunction: FADE_EASE,
+  // In with a gentle stagger; out quickly together.
+  transitionDuration: shown ? `${FADE_MS}ms` : '180ms',
   transitionDelay: shown ? `${delayMs}ms` : '0ms',
 });
 
@@ -179,11 +209,13 @@ function SectionLinks() {
   );
 }
 
-function Navbar({ navRef, title, actions, collapsed }: {
+function Navbar({ navRef, title, actions, scrolled, showTitle, showActions }: {
   navRef: RefObject<HTMLElement>;
   title: string;
   actions: HeroAction[];
-  collapsed: boolean;
+  scrolled: boolean;
+  showTitle: boolean;
+  showActions: boolean;
 }) {
   // Secondary actions first, the primary one last (rightmost, nearest the thumb).
   const ordered = [...actions.filter((a) => !a.primary), ...actions.filter((a) => a.primary)];
@@ -192,8 +224,6 @@ function Navbar({ navRef, title, actions, collapsed }: {
     <nav
       ref={navRef}
       aria-label="Main"
-      data-scrolled={collapsed || undefined}
-      data-compact={collapsed || undefined}
       style={{ right: 'var(--scroll-lock-pad, 0px)' }}
       className="fixed left-0 top-0 z-40 pt-[env(safe-area-inset-top)] text-paper"
     >
@@ -201,10 +231,10 @@ function Navbar({ navRef, title, actions, collapsed }: {
           animating the blur itself is expensive and stutters on phones. */}
       <div
         aria-hidden
-        style={{ transition: `opacity ${collapsed ? FOLD_MS : 300}ms ${FOLD_EASE}` }}
+        style={{ transition: `opacity ${FADE_MS}ms ${FADE_EASE}` }}
         className={cx(
           'pointer-events-none absolute inset-0 -z-10 bg-forest/[0.94] shadow-[0_14px_34px_-18px_rgb(4_18_15/0.85)] backdrop-blur-xl backdrop-saturate-150',
-          collapsed ? 'opacity-100' : 'opacity-0'
+          scrolled ? 'opacity-100' : 'opacity-0'
         )}
       >
         <span className="absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-brass/55 to-transparent" />
@@ -227,10 +257,10 @@ function Navbar({ navRef, title, actions, collapsed }: {
             href={href({ name: 'dashboard' })}
             tabIndex={-1}
             aria-hidden
-            style={fade(!collapsed)}
+            style={fade(!showTitle)}
             className={cx(
               'col-start-1 row-start-1 whitespace-nowrap text-base font-bold tracking-[-0.03em] max-sm:will-change-[opacity,translate]',
-              collapsed ? 'max-sm:pointer-events-none max-sm:-translate-y-2 max-sm:opacity-0' : 'translate-y-0 opacity-100'
+              showTitle ? 'max-sm:pointer-events-none max-sm:-translate-y-2 max-sm:opacity-0' : 'translate-y-0 opacity-100'
             )}
           >
             Khata<span className="text-brass-light">Yaarana</span>
@@ -238,15 +268,15 @@ function Navbar({ navRef, title, actions, collapsed }: {
           <SectionLinks />
           <span
             aria-hidden
-            style={fade(collapsed, 40)}
-            className={cx('row-start-1 hidden h-6 w-px bg-paper/25 sm:col-start-2 sm:block lg:col-start-3', collapsed ? 'opacity-100' : 'opacity-0')}
+            style={fade(showTitle)}
+            className={cx('row-start-1 hidden h-6 w-px bg-paper/25 sm:col-start-2 sm:block lg:col-start-3', showTitle ? 'opacity-100' : 'opacity-0')}
           />
           <span
-            aria-hidden={!collapsed}
-            style={fade(collapsed, 60)}
+            aria-hidden={!showTitle}
+            style={fade(showTitle, 30)}
             className={cx(
               'col-start-1 row-start-1 truncate text-[0.95rem] font-semibold tracking-[-0.01em] will-change-[opacity,translate] sm:col-start-3 lg:col-start-4',
-              collapsed ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-2 opacity-0'
+              showTitle ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-2 opacity-0'
             )}
           >
             {title}
@@ -255,18 +285,18 @@ function Navbar({ navRef, title, actions, collapsed }: {
 
         {ordered.length > 0 && (
           <div
-            style={{ transition: `visibility 0ms linear ${collapsed ? 0 : 220}ms` }}
-            className={cx('flex shrink-0 items-center gap-1.5 sm:gap-2', collapsed ? 'visible' : 'invisible')}
+            style={{ transition: `visibility 0ms linear ${showActions ? 0 : 180}ms` }}
+            className={cx('flex shrink-0 items-center gap-1.5 sm:gap-2', showActions ? 'visible' : 'invisible')}
           >
             {ordered.map((action, index) => (
               <span
                 key={action.label}
-                style={fade(collapsed, 80 + index * 45)}
+                style={fade(showActions, index * 40)}
                 className={cx(
                   'will-change-[opacity,translate]',
                   action.hideInBarOnPhone && 'max-sm:hidden',
                   action.hideBelowLg && 'max-lg:hidden',
-                  collapsed ? 'translate-y-0 scale-100 opacity-100' : '-translate-y-1.5 scale-95 opacity-0'
+                  showActions ? 'translate-y-0 scale-100 opacity-100' : '-translate-y-1.5 scale-95 opacity-0'
                 )}
               >
                 <ActionButton
@@ -292,74 +322,21 @@ function Navbar({ navRef, title, actions, collapsed }: {
 export function PageHero({ eyebrow, breadcrumbs, title, navTitle, subtitle, actions = [] }: PageHeroProps) {
   const navRef = useRef<HTMLElement>(null);
   const headerRef = useRef<HTMLElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
-  const collapsed = useHeaderCollapsed();
-  const [size, setSize] = useState({ nav: 0, panel: 0 });
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const { scrolled, titleGone, actionsGone, headerGone } = useHeaderState({
+    nav: navRef,
+    header: headerRef,
+    title: titleRef,
+    actions: actionsRef,
+  });
 
-  // Keep the bar and header heights current (fonts loading, rotation, resizing).
-  useLayoutEffect(() => {
-    const measure = () => {
-      const nav = navRef.current?.offsetHeight ?? 0;
-      const panel = panelRef.current?.offsetHeight ?? 0;
-      setSize((s) => (s.nav === nav && s.panel === panel ? s : { nav, panel }));
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    if (navRef.current) observer.observe(navRef.current);
-    if (panelRef.current) observer.observe(panelRef.current);
-    return () => observer.disconnect();
-  }, []);
-
-  // How far the header travels: everything below the bar's own height.
-  const fold = Math.max(0, size.panel - size.nav);
-  const foldRef = useRef(fold);
-  foldRef.current = fold;
-
-  // Share the fold distance with the page body (see .page-body-min in styles.css):
-  // short pages get enough height that folding can never leave the scroll position
-  // past the end of the page, which would briefly expose the area below it.
+  // The page root's colour shows when a phone bounces past either end of the page:
+  // green at the top (continuing the header), ivory anywhere else.
   useEffect(() => {
-    document.documentElement.style.setProperty('--hero-fold', `${fold}px`);
-    return () => {
-      document.documentElement.style.removeProperty('--hero-fold');
-    };
-  }, [fold]);
-
-  // The page root's colour shows in end-of-page bounces and while a phone's address
-  // bar slides away. Green only while the header is open at the top; ivory otherwise.
-  useEffect(() => {
-    document.documentElement.toggleAttribute('data-header-folded', collapsed);
-  }, [collapsed]);
-  useEffect(() => () => document.documentElement.removeAttribute('data-header-folded'), []);
-
-  // When the header folds, the page content below it moves up by `fold` in one
-  // layout step. Instead of animating layout (which re-flows the page every
-  // frame), shift the content back to where it was and glide it to its new
-  // place with a transform, in step with the header sliding up. (FLIP)
-  const isFirstRender = useRef(true);
-  useLayoutEffect(() => {
-    if (isFirstRender.current) {
-      isFirstRender.current = false;
-      return;
-    }
-    const content = headerRef.current?.nextElementSibling as HTMLElement | null;
-    const distance = foldRef.current;
-    if (!content || distance === 0 || prefersReducedMotion()) return;
-    // Start from wherever the content currently is, so a reversal mid-way is seamless.
-    const current = new DOMMatrixReadOnly(getComputedStyle(content).transform).m42;
-    content.style.transition = 'none';
-    content.style.transform = `translate3d(0, ${current + (collapsed ? distance : -distance)}px, 0)`;
-    content.getBoundingClientRect();
-    content.style.transition = `transform ${FOLD_MS}ms ${FOLD_EASE}`;
-    content.style.transform = '';
-    const cleanUp = (event: TransitionEvent) => {
-      if (event.target !== content || event.propertyName !== 'transform') return;
-      content.style.transition = '';
-      content.removeEventListener('transitionend', cleanUp);
-    };
-    content.addEventListener('transitionend', cleanUp);
-    return () => content.removeEventListener('transitionend', cleanUp);
-  }, [collapsed]);
+    document.documentElement.toggleAttribute('data-scrolled', scrolled);
+  }, [scrolled]);
+  useEffect(() => () => document.documentElement.removeAttribute('data-scrolled'), []);
 
   const secondary = actions.filter((a) => !a.primary);
   const primary = actions.find((a) => a.primary);
@@ -369,106 +346,89 @@ export function PageHero({ eyebrow, breadcrumbs, title, navTitle, subtitle, acti
 
   return (
     <>
-      <Navbar navRef={navRef} title={navTitle ?? (typeof title === 'string' ? title : '')} actions={actions} collapsed={collapsed} />
-      {/* The header keeps only the bar's height in the layout when folded; the green
-          panel inside slides up behind the bar (transform only, no layout animation). */}
-      <header
-        ref={headerRef}
-        data-collapsed={collapsed || undefined}
-        style={{ height: collapsed && size.nav ? size.nav : undefined }}
-        className="relative z-0 text-paper"
-      >
-        <div
-          ref={panelRef}
-          style={{
-            transform: collapsed ? `translate3d(0, ${-fold}px, 0)` : 'translate3d(0, 0, 0)',
-            transition: `transform ${FOLD_MS}ms ${FOLD_EASE}`,
-          }}
-          className="relative isolate overflow-hidden bg-forest will-change-transform"
-        >
-          <HeroBackdrop />
-          <div className="mx-auto max-w-6xl px-5 pt-[calc(4rem+env(safe-area-inset-top))] sm:px-8 sm:pt-[calc(4.5rem+env(safe-area-inset-top))]">
-            <div
-              // Folded: faded out but still readable by screen readers, so the page keeps
-              // its main heading. (The buttons below are hidden outright; the bar has them.)
-              style={{
-                transition: collapsed ? `opacity 200ms ${FOLD_EASE}` : `opacity ${FOLD_MS}ms ${FOLD_EASE} 120ms`,
-              }}
-              className={cx('pb-10 pt-4 sm:pb-12 sm:pt-6', collapsed ? 'pointer-events-none opacity-0' : 'opacity-100')}
-            >
-              <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-                <div className="min-w-0">
-                  {breadcrumbs ? (
-                    <nav aria-label="Breadcrumb" className="mb-3 rise-in" style={stagger(0)}>
-                      <ol className="eyebrow flex min-w-0 items-center gap-x-1.5 text-brass-light">
-                        {breadcrumbs.map((crumb, index) => (
-                          <li key={crumb.label + index} className={cx('flex min-w-0 items-center gap-1.5', (index === 0 || (index === breadcrumbs.length - 1 && breadcrumbs.length > 2)) && 'shrink-0')}>
-                            {index > 0 && <ChevronRight size={13} strokeWidth={2.5} className="shrink-0 text-paper/45" aria-hidden />}
-                            {crumb.href ? (
-                              <a
-                                href={crumb.href}
-                                className="-mx-1.5 -my-3 truncate rounded px-1.5 py-3 underline decoration-brass-light/0 underline-offset-4 transition-colors duration-200 hover:text-paper hover:decoration-brass-light focus-visible:outline-2 focus-visible:outline-brass"
-                              >
-                                {crumb.label}
-                              </a>
-                            ) : (
-                              <span aria-current="page" className="truncate text-paper/70">
-                                {crumb.label}
-                              </span>
-                            )}
-                          </li>
-                        ))}
-                      </ol>
-                    </nav>
-                  ) : (
-                    eyebrow && (
-                      <p className="eyebrow mb-3 text-brass-light rise-in" style={stagger(0)}>
-                        {eyebrow}
-                      </p>
-                    )
-                  )}
-                  <h1 className="heading break-words text-[2.25rem] rise-in sm:text-5xl" style={stagger(1)}>
-                    {title}
-                  </h1>
-                  {subtitle && (
-                    <div className="mt-3 text-base text-paper/80 rise-in" style={stagger(2)}>
-                      {subtitle}
-                    </div>
-                  )}
-                </div>
-                {actions.length > 0 && (
-                  <div
-                    className={cx('grid w-full grid-cols-6 gap-2.5 rise-in sm:flex sm:w-auto sm:flex-wrap', collapsed ? 'invisible' : 'visible')}
-                    style={{ ...stagger(3), transition: `visibility 0ms linear ${collapsed ? 200 : 0}ms` }}
-                  >
-                    {secondary.map((action) => (
-                      <ActionButton
-                        key={action.label}
-                        action={action}
-                        variant="heroGhost"
-                        size="md"
-                        short
-                        className={cx(
-                          tileSpan,
-                          action.hideBelowLg && 'max-lg:hidden',
-                          // Three or more: compact tiles with the icon above the label.
-                          phoneSecondary.length >= 3 && 'max-sm:h-auto max-sm:flex-col max-sm:gap-1 max-sm:px-1 max-sm:py-2.5 max-sm:text-[0.8rem]'
+      <Navbar
+        navRef={navRef}
+        title={navTitle ?? (typeof title === 'string' ? title : '')}
+        actions={actions}
+        scrolled={scrolled}
+        showTitle={titleGone}
+        showActions={actionsGone}
+      />
+      <header ref={headerRef} data-offscreen={headerGone || undefined} className="relative isolate overflow-hidden bg-forest text-paper">
+        <HeroBackdrop />
+        <div className="mx-auto max-w-6xl px-5 pb-10 pt-[calc(5rem+env(safe-area-inset-top))] sm:px-8 sm:pb-12 sm:pt-[calc(6rem+env(safe-area-inset-top))]">
+          <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+            <div className="min-w-0">
+              {breadcrumbs ? (
+                <nav aria-label="Breadcrumb" className="mb-3 rise-in" style={stagger(0)}>
+                  <ol className="eyebrow flex min-w-0 items-center gap-x-1.5 text-brass-light">
+                    {breadcrumbs.map((crumb, index) => (
+                      <li key={crumb.label + index} className={cx('flex min-w-0 items-center gap-1.5', (index === 0 || (index === breadcrumbs.length - 1 && breadcrumbs.length > 2)) && 'shrink-0')}>
+                        {index > 0 && <ChevronRight size={13} strokeWidth={2.5} className="shrink-0 text-paper/45" aria-hidden />}
+                        {crumb.href ? (
+                          <a
+                            href={crumb.href}
+                            className="-mx-1.5 -my-3 truncate rounded px-1.5 py-3 underline decoration-brass-light/0 underline-offset-4 transition-colors duration-200 hover:text-paper hover:decoration-brass-light focus-visible:outline-2 focus-visible:outline-brass"
+                          >
+                            {crumb.label}
+                          </a>
+                        ) : (
+                          <span aria-current="page" className="truncate text-paper/70">
+                            {crumb.label}
+                          </span>
                         )}
-                      />
+                      </li>
                     ))}
-                    {primary && (
-                      <ActionButton
-                        action={primary}
-                        variant="heroSolid"
-                        size="md"
-                        // On phones the main action comes first, full width.
-                        className={cx('col-span-6 max-sm:order-first', primary.hideBelowLg && 'max-lg:hidden')}
-                      />
+                  </ol>
+                </nav>
+              ) : (
+                eyebrow && (
+                  <p className="eyebrow mb-3 text-brass-light rise-in" style={stagger(0)}>
+                    {eyebrow}
+                  </p>
+                )
+              )}
+              <h1 ref={titleRef} className="heading break-words text-[2.25rem] rise-in sm:text-5xl" style={stagger(1)}>
+                {title}
+              </h1>
+              {subtitle && (
+                <div className="mt-3 text-base text-paper/80 rise-in" style={stagger(2)}>
+                  {subtitle}
+                </div>
+              )}
+            </div>
+            {actions.length > 0 && (
+              <div
+                ref={actionsRef}
+                className={cx('grid w-full grid-cols-6 gap-2.5 rise-in sm:flex sm:w-auto sm:flex-wrap', actionsGone && 'invisible')}
+                style={stagger(3)}
+              >
+                {secondary.map((action) => (
+                  <ActionButton
+                    key={action.label}
+                    action={action}
+                    variant="heroGhost"
+                    size="md"
+                    short
+                    className={cx(
+                      tileSpan,
+                      action.hideBelowLg && 'max-lg:hidden',
+                      // Three or more: compact tiles with the icon above the label.
+                      phoneSecondary.length >= 3 && 'max-sm:h-auto max-sm:flex-col max-sm:gap-1 max-sm:px-1 max-sm:py-2.5 max-sm:text-[0.8rem]'
                     )}
-                  </div>
+                  />
+                ))}
+                {primary && (
+                  <ActionButton
+                    action={primary}
+                    variant="heroSolid"
+                    size="md"
+                    // On phones the main action comes first, full width.
+                    className={cx('col-span-6 max-sm:order-first', primary.hideBelowLg && 'max-lg:hidden')}
+                  />
                 )}
               </div>
-            </div>
+            )}
           </div>
         </div>
       </header>
@@ -482,11 +442,10 @@ export function PageBody({ children, narrow }: { children: ReactNode; narrow?: b
       id="main-content"
       tabIndex={-1}
       className={cx(
-        // Above the header in paint order, so the sliding header never covers content.
-        'relative z-[1] mx-auto px-5 pt-8 outline-none sm:px-8 sm:pt-12',
+        'mx-auto px-5 pt-8 outline-none sm:px-8 sm:pt-12',
         // Room for the bottom tab bar on phones and tablets.
         'pb-[calc(8rem+env(safe-area-inset-bottom))] lg:pb-24',
-        // Tall enough that short pages still scroll once the header folds (see styles.css).
+        // At least a screen tall below the bar (see styles.css).
         'page-body-min',
         narrow ? 'max-w-3xl' : 'max-w-6xl'
       )}

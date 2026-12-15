@@ -51,9 +51,7 @@ export const useCurrentRoute = () => useContext(RouteContext);
 const scrollPositions = new Map<string, number>();
 let pendingRestore: number | null = null;
 
-/** Scroll position about to be restored for the page being shown, if any. */
-export const peekPendingRestore = () => pendingRestore;
-
+/** Scroll position to restore for the page being shown, if any. */
 export function takePendingRestore() {
   const value = pendingRestore;
   pendingRestore = null;

@@ -184,6 +184,8 @@ function parseWalletNumber(value) {
 /** The full, ordered list of someone's payment methods (the first is their preferred one). */
 function parsePaymentMethods(value) {
   if (!Array.isArray(value)) throw new HttpError(400, 'Payment details must be a list');
+  // Payment details are required, so the last one can be replaced but not removed.
+  if (value.length === 0) throw new HttpError(400, 'Keep at least one bank account or mobile wallet');
   if (value.length > PAYMENT_LIMITS.methods) {
     throw new HttpError(400, `You can add up to ${PAYMENT_LIMITS.methods} accounts and wallets`);
   }

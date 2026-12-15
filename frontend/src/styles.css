@@ -193,9 +193,6 @@
   animation-delay: calc(var(--i, 0) * 70ms + 200ms);
 }
 
-/* Scroll-triggered entrance. useScrollReveal() adds data-revealed (and a
-   per-batch delay) when the element scrolls into view. Keep it off elements
-   that have their own transitions; wrap them instead. */
 /* Stat values fit their card: the size shrinks with the card's width and the
    number's length (--chars), capped at the normal size for each breakpoint. */
 /* A finished edge for floating panels: a faint highlight drawn just inside the
@@ -224,15 +221,16 @@
   }
 }
 
+/* Scroll-triggered entrance. useScrollReveal() adds data-revealed (and a
+   per-batch delay) just before the element scrolls into view. Keep it off elements
+   that have their own transitions (wrap them instead), and off the rows inside a
+   card: on a quick scroll those would show up as blanks that fill in late. */
 @utility reveal {
   opacity: 0;
-  transform: translate3d(0, 28px, 0) scale(0.985);
+  transform: translate3d(0, 14px, 0);
   transition:
-    opacity 700ms var(--ease-out-quint),
-    transform 900ms var(--ease-out-quint);
-  @media (width < 40rem) {
-    transform: translate3d(0, 18px, 0);
-  }
+    opacity 420ms var(--ease-out-quint),
+    transform 560ms var(--ease-out-quint);
   &[data-revealed] {
     opacity: 1;
     transform: none;
@@ -266,11 +264,6 @@
     /* Shown when iOS/macOS rubber-band scrolling pulls past the top: matches the
        forest header instead of flashing a pale strip. */
     background-color: var(--color-forest);
-    /* The header folds away on the first few pixels of scroll. Chrome's scroll
-       anchoring would "correct" for that by scrolling back to the top, which
-       re-opens the header: a flicker loop. The fold is the intended movement.
-       (Chrome reads this from <body> for the page, so it is set there too.) */
-    overflow-anchor: none;
     /* Whatever gets scrolled into view (keyboard focus, the browser revealing a
        field) stops clear of the fixed top bar and, below desktop, the bottom tab
        bar with its raised "New group" button. */
@@ -283,7 +276,6 @@
 
   body {
     min-height: 100dvh;
-    overflow-anchor: none;
     /* Nothing may make the page wider than the screen: on phones that lets the
        whole page be dragged sideways. (clip, unlike hidden, adds no scroll box.) */
     overflow-x: clip;
@@ -360,26 +352,25 @@
   transform: none;
 }
 
-/* Page root colour: green only while the header is open at the top (matches the
-   pull-down bounce there); ivory once scrolled, so the end-of-page bounce and a
-   phone's collapsing address bar never flash a green strip at the bottom. */
-html[data-header-folded] {
+/* Page root colour: green only at the very top (matches the pull-down bounce there);
+   ivory once scrolled, so the end-of-page bounce and a phone's collapsing address
+   bar never flash a green strip at the bottom. */
+html[data-scrolled] {
   background-color: var(--color-ivory);
 }
 
 /* Minimum height of the page body: a full screen (the *largest* one, so a phone's
-   address bar sliding away can't reveal the area below the page) minus the navbar,
-   plus the distance the header folds. Short pages then keep enough scroll room
-   that folding the header never leaves the scroll position past the page's end
-   (which showed the page root for a moment), and they can't snap back to the top
-   and re-open the header in a loop. */
+   address bar sliding away can't reveal the area below the page) minus the navbar.
+   The page can then always scroll its header out of view, so deleting something
+   near the end of a short page doesn't yank the header back into view, and the
+   desktop scrollbar doesn't come and go between pages. */
 .page-body-min {
   --nav-h: 4rem;
-  min-height: calc(100vh - var(--nav-h) + var(--hero-fold, 0px) + 1.5rem);
+  min-height: calc(100vh - var(--nav-h));
 }
 @supports (height: 100lvh) {
   .page-body-min {
-    min-height: calc(100lvh - var(--nav-h) + var(--hero-fold, 0px) + 1.5rem);
+    min-height: calc(100lvh - var(--nav-h));
   }
 }
 @media (width >= 40rem) {
@@ -388,11 +379,10 @@ html[data-header-folded] {
   }
 }
 
-/* The header's drifting rings cost a style update every frame, forever. Once the
-   header has folded behind the navbar they can't be seen, so stop them: the page
-   then does no background work at all while you scroll and read. */
-header[data-collapsed] .animate-float,
-header[data-collapsed] .animate-float-slow {
+/* The header's drifting rings cost a style update every frame. Once the header is
+   out of sight, stop them: the page then does no background work while you read. */
+header[data-offscreen] .animate-float,
+header[data-offscreen] .animate-float-slow {
   animation-play-state: paused;
 }
 

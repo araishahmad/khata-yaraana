@@ -44,7 +44,7 @@ type Confirm =
   | null;
 
 export function GroupView({ group, onDeleted }: { group: Group; onDeleted: () => void }) {
-  const { user, expenses: allExpenses, settlements: allSettlements, deleteExpense, recordSettlement, undoSettlement, withErrorToast } =
+  const { expenses: allExpenses, settlements: allSettlements, deleteExpense, recordSettlement, undoSettlement, withErrorToast } =
     useAppData();
   const [editor, setEditor] = useState<Editor>(null);
   const [confirm, setConfirm] = useState<Confirm>(null);
@@ -69,7 +69,7 @@ export function GroupView({ group, onDeleted }: { group: Group; onDeleted: () =>
   const isOwner = group.role === 'owner';
   const others = group.people.length - 1;
   const YouPill = ({ member }: { member: string }) =>
-    member === group.myMember ? <Pill tone="neutral" className="ml-2 shrink-0 align-middle">You</Pill> : null;
+    member === group.myMember ? <Pill tone="neutral" className="shrink-0">You</Pill> : null;
 
   const actions: HeroAction[] = [
     { label: 'Group analytics', shortLabel: 'Analytics', icon: ChartColumn, href: href({ name: 'analytics', groupId: group.id }), iconMotion: 'lift' },
@@ -135,8 +135,8 @@ export function GroupView({ group, onDeleted }: { group: Group; onDeleted: () =>
               {group.members.map((member) => (
                 <li key={member} className="flex items-center gap-3 rounded-xl bg-ivory/70 px-3 py-2.5">
                   <Avatar name={member} />
-                  <span className="flex min-w-0 flex-1 flex-col gap-x-3 min-[420px]:flex-row min-[420px]:items-center lg:flex-col lg:items-stretch xl:flex-row xl:items-center">
-                    <span className="flex min-w-0 flex-1 items-center font-semibold">
+                  <span className="flex min-w-0 flex-1 flex-col gap-x-3 min-[420px]:flex-row min-[420px]:items-center lg:flex-col lg:items-stretch">
+                    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 font-semibold">
                       <span className="truncate">{member}</span>
                       <YouPill member={member} />
                     </span>
@@ -166,7 +166,7 @@ export function GroupView({ group, onDeleted }: { group: Group; onDeleted: () =>
                 return (
                   <li key={member} className="flex items-center justify-between gap-3 rounded-xl bg-ivory/70 px-3.5 py-2.5">
                     <span className="min-w-0">
-                      <span className="flex items-center font-semibold">
+                      <span className="flex flex-wrap items-center gap-x-2 font-semibold">
                         <span className="truncate">{member}</span>
                         <YouPill member={member} />
                       </span>
@@ -194,7 +194,6 @@ export function GroupView({ group, onDeleted }: { group: Group; onDeleted: () =>
                     group={group}
                     transfer={transfer}
                     isMe={(member) => member === group.myMember}
-                    myUserId={user.id}
                     onPay={() => setPaying({ member: transfer.to, transfer })}
                     onSettle={() => setConfirm({ type: 'settle', transfer })}
                   />
@@ -255,7 +254,7 @@ export function GroupView({ group, onDeleted }: { group: Group; onDeleted: () =>
                 return (
                   <li
                     key={expense.id}
-                    className="flex items-center gap-3 rounded-xl border border-line bg-paper px-3 py-3 reveal sm:gap-4 sm:px-4"
+                    className="flex items-center gap-3 rounded-xl border border-line bg-paper px-3 py-3 sm:gap-4 sm:px-4"
                   >
                     <span
                       className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-forest text-paper shadow-[inset_0_-3px_0_rgb(0_0_0/0.18)] sm:size-11"
@@ -356,30 +355,26 @@ export function GroupView({ group, onDeleted }: { group: Group; onDeleted: () =>
 
 /**
  * One suggested payment in "Settle up", with where to send it: the payee's
- * preferred account (tap for all of them), a prompt to add yours if you're the one
- * being paid, or a note that they haven't added any.
+ * preferred account (tap for all of them), or a note that they haven't added any.
  */
 function SettleRow({
   group,
   transfer,
   isMe,
-  myUserId,
   onPay,
   onSettle,
 }: {
   group: Group;
   transfer: Transfer;
   isMe: (member: string) => boolean;
-  myUserId: string;
   onPay: () => void;
   onSettle: () => void;
 }) {
   const { person, methods } = payeeOf(group, transfer.to);
   const preferred = methods[0];
   const PayIcon = preferred ? paymentIcon(preferred.type) : Landmark;
-  const payeeIsMe = person?.userId === myUserId;
   return (
-    <li className="rounded-xl border border-brass/35 bg-brass-soft/70 p-3 reveal">
+    <li className="rounded-xl border border-brass/35 bg-brass-soft/70 p-3">
       <div className="flex items-center gap-3 pl-0.5">
         <div className="min-w-0 flex-1">
           <p className="flex flex-wrap items-center gap-x-1.5 text-sm">
@@ -417,14 +412,6 @@ function SettleRow({
             <ChevronRight size={15} aria-hidden />
           </span>
         </button>
-      ) : payeeIsMe ? (
-        <a
-          href={href({ name: 'profile' })}
-          className="mt-2.5 flex items-center gap-2 rounded-lg border border-dashed border-brass/60 bg-paper/60 px-3 py-2 text-[0.85rem] font-semibold text-brass-ink transition-colors hover:border-brass hover:bg-paper focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brass"
-        >
-          <Plus size={15} className="shrink-0" aria-hidden />
-          <span className="min-w-0">Add your bank details so {transfer.from} knows where to pay you</span>
-        </a>
       ) : (
         <p className="mt-2 pl-0.5 text-[0.8rem] text-ink-muted">
           {person ? `${transfer.to} hasn’t added payment details yet` : `No payment details: ${transfer.to} isn’t on KhataYaarana`}

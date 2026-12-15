@@ -90,8 +90,13 @@ export function AnimatedNumber({ value, format }: { value: number; format: (valu
   const [ref, inView] = useInView<HTMLSpanElement>('0px');
   const shown = useCountUp(value, inView);
   return (
-    <span ref={ref}>
-      <span aria-hidden className="tabular-nums">
+    // The final value is laid out invisibly underneath, so the space is right from the
+    // start and nothing around the number wraps or moves while it counts.
+    <span ref={ref} className="relative inline-grid">
+      <span aria-hidden className="invisible col-start-1 row-start-1 tabular-nums">
+        {format(value)}
+      </span>
+      <span aria-hidden className="col-start-1 row-start-1 tabular-nums">
         {format(shown)}
       </span>
       <span className="sr-only">{format(value)}</span>
