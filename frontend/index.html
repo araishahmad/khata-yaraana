@@ -7,15 +7,44 @@
     <meta name="description" content="KhataYaarana keeps shared expenses, balances and settlements between friends clear." />
     <title>KhataYaarana</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Manrope:wght@400;500;600;700;800&display=swap"
-    />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/src/assets/fonts/manrope-latin-wght-normal.woff2" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/src/assets/fonts/dm-serif-display-latin-400-normal.woff2" />
+    <style>
+      /* Shown until the app starts, so a slow connection never looks like a dead site. */
+      .boot {
+        display: grid;
+        place-content: center;
+        gap: 0.75rem;
+        min-height: 100vh;
+        padding: 1.5rem;
+        background: #16352f;
+        color: #fffdf8;
+        font-family: system-ui, sans-serif;
+        text-align: center;
+      }
+      .boot p {
+        margin: 0;
+      }
+      .boot-slow {
+        max-width: 20rem;
+        opacity: 0;
+        animation: boot-slow 1ms 12s forwards;
+      }
+      @keyframes boot-slow {
+        to {
+          opacity: 0.8;
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot">
+        <p>Opening KhataYaarana…</p>
+        <p class="boot-slow">This is taking longer than usual. Check your connection, then refresh the page.</p>
+      </div>
+    </div>
+    <noscript>KhataYaarana needs JavaScript. Please turn it on in your browser.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
